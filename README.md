@@ -1,6 +1,6 @@
 <div align="center">
   <h1>Hydrocarbon Namer</h1>
-  <p>English | <a href="README.zh-Hans.md">简体中文</a></p>
+  <p><strong>English</strong> · <a href="README.zh-Hans.md">简体中文</a></p>
   <p>
     <img src="https://img.shields.io/github/actions/workflow/status/lailai0916/hydrocarbon-namer/deploy-pages.yml?style=flat-square" alt="deployment" />
     <img src="https://img.shields.io/github/last-commit/lailai0916/hydrocarbon-namer?style=flat-square" alt="last commit" />
