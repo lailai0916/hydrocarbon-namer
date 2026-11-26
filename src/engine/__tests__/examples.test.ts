@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { EXAMPLES } from '../../model/examples';
+import { nameMolecule } from '../namingEngine';
+
+/**
+ * Example gallery guard: every example in the gallery must name to its
+ * listed Chinese / English name (the gallery shares the builder vocabulary
+ * with the test suite, so a drift here means a broken example).
+ */
+describe('example gallery', () => {
+  it('has 14 validation molecules and 13 edge cases', () => {
+    expect(EXAMPLES.filter((e) => e.group === 'validation')).toHaveLength(14);
+    expect(EXAMPLES.filter((e) => e.group === 'edge')).toHaveLength(13);
+  });
+
+  for (const example of EXAMPLES) {
+    it(`${example.id}: ${example.zh} / ${example.en}`, () => {
+      const molecule = example.build();
+      expect(molecule.atoms.length).toBeGreaterThan(0);
+      const zh = nameMolecule(molecule, 'zh');
+      expect(zh.supported).toBe(true);
+      const en = nameMolecule(molecule, 'en');
+      expect(en.supported).toBe(true);
+      // The gallery card shows the plain name without the stereo prefix
+      // for the cis-butene card (the name itself carries the cis alias).
+      if (example.id === 'v-cis-butene') {
+        expect(zh.cisTransAlias).toBe('顺-2-丁烯');
+        expect(en.name).toBe('(Z)-but-2-ene');
+      } else if (example.id === 'e-ez-cis') {
+        // The E/Z-vs-cis/trans card is named by its (E) form.
+        expect(zh.name).toBe('(E)-2-氯-2-丁烯');
+        expect(en.name).toBe('(E)-2-chlorobut-2-ene');
+      } else {
+        expect(zh.name).toBe(example.zh);
+        expect(en.name).toBe(example.en);
+      }
+    });
+  }
+});
