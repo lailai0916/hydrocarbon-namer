@@ -5,14 +5,17 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="An interactive web app for drawing chain hydrocarbons and generating their systematic names." />
+    <meta
+      name="description"
+      content="An interactive web app for drawing organic molecules and generating their systematic names (IUPAC 2013)."
+    />
     <script>
-      ;(() => {
-        const dark = matchMedia('(prefers-color-scheme: dark)').matches
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-      })()
+      (() => {
+        const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      })();
     </script>
-    <title>Hydrocarbon Namer</title>
+    <title>Organic Namer</title>
   </head>
   <body>
     <div id="root"></div>
