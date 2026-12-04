@@ -452,8 +452,8 @@ const RETAINED_TABLE: RetainedEntry[] = [
   {
     zh: '巴豆酸',
     en: 'crotonic acid',
-    systematicEn: '(E)-but-2-enoic acid',
-    systematicZh: '(E)-丁-2-烯酸',
+    systematicEn: '(2E)-but-2-enoic acid',
+    systematicZh: '(2E)-丁-2-烯酸',
     build: () => {
       // CH3-CH=CH-COOH, zigzag gives the (E) geometry.
       const atoms = zigzag(4)

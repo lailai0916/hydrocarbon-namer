@@ -21,15 +21,15 @@ describe('example gallery', () => {
       expect(zh.supported).toBe(true);
       const en = nameMolecule(molecule, 'en');
       expect(en.supported).toBe(true);
-      // The gallery card shows the plain name without the stereo prefix
-      // for the cis-butene card (the name itself carries the cis alias).
+      // The gallery card uses the common cis name; the result uses the
+      // numbered preferred descriptor and retains cis as a display alias.
       if (example.id === 'v-cis-butene') {
         expect(zh.cisTransAlias).toBe('顺-2-丁烯');
-        expect(en.name).toBe('(Z)-but-2-ene');
+        expect(en.name).toBe('(2Z)-but-2-ene');
       } else if (example.id === 'e-ez-cis') {
         // The E/Z-vs-cis/trans card is named by its (E) form.
-        expect(zh.name).toBe('(E)-2-氯-2-丁烯');
-        expect(en.name).toBe('(E)-2-chlorobut-2-ene');
+        expect(zh.name).toBe('(2E)-2-氯-2-丁烯');
+        expect(en.name).toBe('(2E)-2-chlorobut-2-ene');
       } else {
         expect(zh.name).toBe(example.zh);
         expect(en.name).toBe(example.en);

@@ -96,6 +96,13 @@ const normalizeBondPair = (a: AtomId, b: AtomId): [AtomId, AtomId] => {
   return [b, a];
 };
 
+/** The same narrow-end convention is used for drawing and CIP analysis. */
+export const stereoBondFrom = (bond: Bond, degreeOf: (atom: AtomId) => number): AtomId => {
+  if (bond.stereoFrom === bond.a || bond.stereoFrom === bond.b) return bond.stereoFrom;
+  // For a mark applied directly to an existing bond, prefer the connected centre.
+  return degreeOf(bond.a) >= degreeOf(bond.b) ? bond.a : bond.b;
+};
+
 export const upsertBond = (
   molecule: Molecule,
   a: AtomId,
@@ -114,12 +121,14 @@ export const upsertBond = (
     const [ba, bb] = normalizeBondPair(bond.a, bond.b);
     if (ba === na && bb === nb) {
       hasUpdated = true;
+      const marker = order === 1 ? (stereo ?? bond.stereo) : undefined;
       return {
         ...bond,
         order,
-        // Stereo only applies to single bonds; changing the order or
-        // setting a plain bond clears it unless a stereo is given.
-        stereo: stereo ?? (order === 1 && bond.stereo ? bond.stereo : 'none'),
+        stereo: marker,
+        stereoFrom: marker && marker !== 'none'
+          ? (stereo ? a : bond.stereoFrom)
+          : undefined,
       };
     }
 
@@ -142,7 +151,7 @@ export const upsertBond = (
         a: na,
         b: nb,
         order,
-        ...(stereo && stereo !== 'none' ? { stereo } : {}),
+        ...(order === 1 && stereo && stereo !== 'none' ? { stereo, stereoFrom: a } : {}),
       },
     ],
   };
@@ -159,7 +168,11 @@ export const setBondStereo = (
     bonds: molecule.bonds.map((bond) => {
       if (bond.id !== bondId) return bond;
       if (bond.order !== 1) return bond;
-      return { ...bond, stereo };
+      const stereoFrom = stereo === 'none' ? undefined : stereoBondFrom(
+        bond,
+        (id) => molecule.bonds.filter((b) => b.a === id || b.b === id).length,
+      );
+      return { ...bond, stereo, stereoFrom };
     }),
   };
 };
@@ -212,7 +225,7 @@ export const stampTemplate = (
     a: ids[b.a],
     b: ids[b.b],
     order: b.order,
-    ...(b.stereo && b.stereo !== 'none' ? { stereo: b.stereo } : {}),
+    ...(b.order === 1 && b.stereo && b.stereo !== 'none' ? { stereo: b.stereo, stereoFrom: ids[b.a] } : {}),
   }));
   if (target) {
     bonds.push({

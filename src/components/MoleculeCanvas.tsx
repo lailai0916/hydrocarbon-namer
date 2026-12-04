@@ -8,6 +8,7 @@ import type {
   ToolMode,
 } from '../types/molecule';
 import { perceive } from '../engine/perception';
+import { stereoBondFrom } from '../model/moleculeModel';
 import {
   templateAtomPositions,
   type MoleculeTemplate,
@@ -132,8 +133,8 @@ const getBondLines = (
 };
 
 /**
- * Wedge / hash geometry. The narrow end is at the more-connected atom
- * (the stereocentre); the wide end at the substituent. Returns the polygon
+ * Wedge / hash geometry. The narrow end is at the marked centre;
+ * the wide end is at its substituent. Returns the polygon
  * points for a wedge, or the dash segments for a hash bond.
  */
 const stereoBondGeometry = (
@@ -443,7 +444,7 @@ export function MoleculeCanvas({
 
           // Wedge / hash bonds (single bonds only).
           if (bond.order === 1 && stereo !== 'none') {
-            const narrowAtA = degreeOf(bond.a) >= degreeOf(bond.b);
+            const narrowAtA = stereoBondFrom(bond, degreeOf) === bond.a;
             const { wedgePoints, dashes } = stereoBondGeometry(
               atomA,
               atomB,

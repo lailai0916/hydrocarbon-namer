@@ -45,6 +45,10 @@ npm run build
 npm run preview
 ```
 
+## Drawing stereochemistry
+
+For a solid wedge (toward you) or a dashed wedge (away from you), pick the stereogenic atom first, then its substituent. Clicking a bond itself uses its current orientation, or the more-connected endpoint if the bond has no direction yet. A planar or ambiguous layout is not assigned an R/S descriptor. Numbered stereodescriptors follow IUPAC examples such as `(2R)-butan-2-ol` and `(2Z)-but-2-ene`. The latter may additionally display `cis-but-2-ene`.
+
 ## Project Structure
 
 ```bash

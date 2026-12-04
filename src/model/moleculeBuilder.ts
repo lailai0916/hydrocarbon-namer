@@ -3,7 +3,7 @@ import type { AtomId, BondOrder, BondStereo, Element, Molecule } from '../types/
 /**
  * Programmatic molecule construction (used by the retained-name table, the
  * example gallery, and the tests). Atoms are [element, x, y]; bonds are
- * [indexA, indexB, order, stereo?]. Returned `ids` map spec index -> atom id.
+ * [indexA, indexB, order, stereo?]; A is the narrow end for stereo. Returned `ids` map spec index -> atom id.
  */
 
 export interface BuiltMolecule {
@@ -27,7 +27,7 @@ export const buildMolecule = (
         a: ids[a],
         b: ids[b],
         order,
-        ...(stereo ? { stereo } : {}),
+        ...(order === 1 && stereo && stereo !== 'none' ? { stereo, stereoFrom: ids[a] } : {}),
       })),
     },
     ids,

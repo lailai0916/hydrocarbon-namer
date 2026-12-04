@@ -136,8 +136,8 @@ const VALIDATION: ExampleMolecule[] = [
     id: 'v-crotonic-acid',
     group: 'validation',
     formula: 'CH3-CH=CH-COOH (E)',
-    zh: '(E)-丁-2-烯酸',
-    en: '(E)-but-2-enoic acid',
+    zh: '(2E)-丁-2-烯酸',
+    en: '(2E)-but-2-enoic acid',
     build: () => {
       const atoms = zigzag(4);
       const oDouble = above(atoms, 3, 'O');
@@ -505,8 +505,8 @@ const EDGE: ExampleMolecule[] = [
     id: 'e-ez-cis',
     group: 'edge',
     formula: 'CH3-C(Cl)=CH-CH3 (E)',
-    zh: '(E)-2-氯-2-丁烯',
-    en: '(E)-2-chlorobut-2-ene',
+    zh: '(2E)-2-氯-2-丁烯',
+    en: '(2E)-2-chlorobut-2-ene',
     noteZh: 'E/Z 与顺反分歧',
     noteEn: 'E/Z vs cis/trans divergence',
     build: () =>

@@ -1,6 +1,7 @@
-import type { AtomId, Molecule } from '../types/molecule'
+import type { AtomId } from '../types/molecule'
 import type { Language } from '../i18n'
 import { getBondBetween } from '../utils/graphUtils'
+import { stereoBondFrom } from '../model/moleculeModel'
 import { cipEnvironmentSignature, cipRank, compareCipSubstituents } from './cip'
 import type { PerceivedMolecule } from './perception'
 
@@ -17,14 +18,14 @@ export interface CenterStereo {
 }
 
 export interface StereoResult {
-  /** Combined stereo prefix, e.g. "(E)-", "(2R,3S)-", or '' when none. */
+  /** Combined stereo prefix, e.g. "(2E)-", "(2R,3S)-", or '' when none. */
   prefix: string
   doubleBonds: DoubleBondStereo[]
   centers: CenterStereo[]
   meso: boolean
   /** True when stereogenic elements exist but their configuration is undetermined. */
   unspecified: boolean
-  /** cis/trans alias for display, e.g. 'cis' for (Z)-but-2-ene. */
+  /** cis/trans alias for display, e.g. 'cis' for (2Z)-but-2-ene. */
   cisTransAlias?: 'cis' | 'trans'
 }
 
@@ -45,17 +46,6 @@ const det3 = (a: Vec3, b: Vec3, c: Vec3): number => {
 }
 
 const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
-
-/** z-coordinate of a bond from the centre: wedge = out (+1), hash = into (-1), plain = 0. */
-const bondZ = (molecule: Molecule, centre: AtomId, neighbour: AtomId): number => {
-  const bond = molecule.bonds.find(
-    (b) => (b.a === centre && b.b === neighbour) || (b.a === neighbour && b.b === centre),
-  )
-  if (!bond) return 0
-  if (bond.stereo === 'wedge') return 1
-  if (bond.stereo === 'hash') return -1
-  return 0
-}
 
 const atomPos = (perceived: PerceivedMolecule, atomId: AtomId): { x: number; y: number } => {
   const atom = perceived.atomById.get(atomId)
@@ -197,7 +187,7 @@ export const rsForCenter = (
   centre: AtomId,
   perceived: PerceivedMolecule,
 ): { descriptor: 'R' | 'S' | null; specified: boolean } | null => {
-  const { molecule, adjacency } = perceived
+  const { adjacency } = perceived
   const centreAtom = perceived.atomById.get(centre)
   if (!centreAtom || centreAtom.element !== 'C') return null
   const neighbours = (adjacency.get(centre) ?? []).filter((n) => n.bond.order === 1).map((n) => n.atomId)
@@ -221,24 +211,33 @@ export const rsForCenter = (
     if (compareSub(ranked[i], ranked[i + 1]) === 0) return null
   }
 
-  const posOf = (sub: AtomId | 'H'): Vec3 => {
-    if (sub === 'H') {
-      const p = implicitHPos(perceived, centre, neighbours)
-      return { x: p.x, y: p.y, z: 0 }
-    }
-    const p = atomPos(perceived, sub)
-    return { x: p.x, y: p.y, z: bondZ(molecule, centre, sub) }
+  const posOf = (id: AtomId): Vec3 => {
+    const point = perceived.atomById.get(id)!
+    const bond = getBondBetween(adjacency, centre, id)
+    const fromCentre = bond && stereoBondFrom(bond, (atom) => adjacency.get(atom)?.length ?? 0) === centre
+    const z = fromCentre && bond.stereo === 'wedge' ? 1 : fromCentre && bond.stereo === 'hash' ? -1 : 0
+    // Right-handed coordinates: x right, y up, z toward the viewer.
+    // Canvas y increases down. Normalise the projected direction so drawing
+    // a substituent bond shorter or longer does not change its chirality.
+    const x = point.x - centreAtom.x
+    const y = centreAtom.y - point.y
+    const length = Math.hypot(x, y)
+    return length > 0 ? { x: x / length, y: y / length, z } : { x: 0, y: 0, z: 0 }
   }
-  const p1 = posOf(ranked[0])
-  const p2 = posOf(ranked[1])
-  const p3 = posOf(ranked[2])
-  const p4 = posOf(ranked[3])
-  const volume = det3(sub(p1, p4), sub(p2, p4), sub(p3, p4))
-  if (Math.abs(volume) < 1e-6) {
+  const drawn = ranked.filter((id) => id !== 'H').map(posOf)
+  if (drawn.some((p) => p.x === 0 && p.y === 0) || drawn.every((p) => p.z === 0)) {
     return { descriptor: null, specified: false }
   }
-  // Calibrated against (R)- and (S)-lactic acid Fischer projections:
-  // negative signed volume -> R, positive -> S.
+
+  // An implicit H is the lowest priority. For three drawn vectors a,b,c,
+  // taking H as -(a+b+c) gives exactly 4*det(a,b,c), so the sign can
+  // be computed without making up a screen position for the hydrogen.
+  const [p1, p2, p3, p4] = drawn
+  const volume = p4
+    ? det3(sub(p1, p4), sub(p2, p4), sub(p3, p4))
+    : det3(p1, p2, p3)
+  if (Math.abs(volume) < 1e-8) return { descriptor: null, specified: false }
+  // With the lowest priority away, 1 → 2 → 3 clockwise is R.
   return { descriptor: volume < 0 ? 'R' : 'S', specified: true }
 }
 
@@ -325,23 +324,23 @@ export const analyzeStereo = (
     }
   }
   tokens.sort((x, y) => x.locant - y.locant)
-  let prefix = ''
-  // A single descriptor never carries its locant: (E)-, (R)-, (S)-.
-  if (tokens.length === 1) {
-    prefix = `(${tokens[0].text})-`
-  } else if (tokens.length > 0) {
-    prefix = `(${tokens.map((t) => `${t.locant}${t.text}`).join(',')})-`
-  }
+  // P-91.3 / P-93.4: cite the parent locant even for one descriptor
+  // (e.g. (2R)-butan-2-ol and (2Z)-but-2-ene). A one-atom parent
+  // with no numbered position (e.g. halogenated methane) has no locant.
+  const prefix = tokens.length
+    ? `(${tokens.map((t) => `${parentAtoms.length === 1 ? '' : t.locant}${t.text}`).join(',')})-`
+    : ''
 
+  // A simple cis/trans alias must not drop a separate R/S descriptor.
   const cisTransAlias =
-    doubleBonds.length === 1 && doubleBonds[0].cisTrans ? doubleBonds[0].cisTrans : undefined
+    tokens.length === 1 && doubleBonds.length === 1 ? doubleBonds[0].cisTrans : undefined
 
   return { prefix, doubleBonds, centers, meso, unspecified, cisTransAlias }
 }
 
-/** Full cis/trans alias name for a molecule whose main name carries an (E)/(Z)
+/** Full cis/trans alias name for a molecule whose main name carries an E/Z
  * prefix: replace the stereo prefix with 顺-/反- (zh) or cis-/trans- (en).
- * E.g. "(Z)-but-2-ene" -> "cis-but-2-ene"; "(Z)-2-丁烯" -> "顺-2-丁烯". */
+ * E.g. "(2Z)-but-2-ene" -> "cis-but-2-ene"; "(2Z)-2-丁烯" -> "顺-2-丁烯". */
 export const buildCisTransAlias = (
   name: string,
   stereoPrefix: string,

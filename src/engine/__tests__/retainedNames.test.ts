@@ -318,7 +318,7 @@ describe('retained names', () => {
     expect(nameMolecule(built.molecule, 'en').retainedName).toBe('aspirin')
   })
 
-  it('(Z)-but-2-enoic acid is NOT crotonic acid (retained name cleared)', () => {
+  it('(2Z)-but-2-enoic acid is NOT crotonic acid (retained name cleared)', () => {
     const atoms: Array<['C' | 'O', number, number]> = [
       ['C', 170, 350],
       ['C', 200, 300],
@@ -330,7 +330,7 @@ describe('retained names', () => {
     atoms.push(['O', 342, 384])
     const oSingle = atoms.length - 1
     const built = build(atoms, [[0, 1, 1], [1, 2, 2], [2, 3, 1], [3, oDouble, 2], [3, oSingle, 1]])
-    expect(nameMolecule(built.molecule, 'en').name).toBe('(Z)-but-2-enoic acid')
+    expect(nameMolecule(built.molecule, 'en').name).toBe('(2Z)-but-2-enoic acid')
     expect(nameMolecule(built.molecule, 'en').retainedName).toBeUndefined()
   })
 })

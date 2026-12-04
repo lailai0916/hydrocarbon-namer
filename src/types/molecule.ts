@@ -23,6 +23,8 @@ export interface Bond {
   b: AtomId
   order: BondOrder
   stereo?: BondStereo
+  /** Atom at the narrow end of the wedge/hash; stereo is specified here. */
+  stereoFrom?: AtomId
 }
 
 export interface Molecule {

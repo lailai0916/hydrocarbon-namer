@@ -343,7 +343,7 @@ describe('edge case 8: enyne double-bond priority', () => {
 });
 
 describe('edge case 9: E/Z vs cis/trans divergence', () => {
-  it('(E)-2-chloro-2-butene, cis alias (both CH3 below, Cl above)', () => {
+  it('(2E)-2-chloro-2-butene, cis alias (both CH3 below, Cl above)', () => {
     const atoms: Array<['C' | 'Cl', number, number]> = [
       ['C', 170, 350], // CH3 on C2, below
       ['C', 200, 300], // C2
@@ -357,17 +357,17 @@ describe('edge case 9: E/Z vs cis/trans divergence', () => {
       [2, 3, 1],
       [1, 4, 1],
     ]);
-    expect(nameMolecule(built.molecule, 'zh').name).toBe('(E)-2-氯-2-丁烯');
+    expect(nameMolecule(built.molecule, 'zh').name).toBe('(2E)-2-氯-2-丁烯');
     // IUPAC PIN is 2-chlorobut-2-ene (PubChem); '2-chloro-2-butene' is the common name.
     expect(nameMolecule(built.molecule, 'en').name).toBe(
-      '(E)-2-chlorobut-2-ene'
+      '(2E)-2-chlorobut-2-ene'
     );
     expect(nameMolecule(built.molecule, 'zh').cisTransAlias).toBe(
       '顺-2-氯-2-丁烯'
     );
   });
 
-  it('(Z)-2-chloro-2-butene, trans alias (CH3 groups on opposite sides)', () => {
+  it('(2Z)-2-chloro-2-butene, trans alias (CH3 groups on opposite sides)', () => {
     const atoms: Array<['C' | 'Cl', number, number]> = [
       ['C', 170, 350], // CH3 on C2, below
       ['C', 200, 300], // C2
@@ -381,10 +381,10 @@ describe('edge case 9: E/Z vs cis/trans divergence', () => {
       [2, 3, 1],
       [1, 4, 1],
     ]);
-    expect(nameMolecule(built.molecule, 'zh').name).toBe('(Z)-2-氯-2-丁烯');
+    expect(nameMolecule(built.molecule, 'zh').name).toBe('(2Z)-2-氯-2-丁烯');
     // IUPAC PIN is 2-chlorobut-2-ene (PubChem); '2-chloro-2-butene' is the common name.
     expect(nameMolecule(built.molecule, 'en').name).toBe(
-      '(Z)-2-chlorobut-2-ene'
+      '(2Z)-2-chlorobut-2-ene'
     );
     expect(nameMolecule(built.molecule, 'zh').cisTransAlias).toBe(
       '反-2-氯-2-丁烯'
@@ -418,7 +418,7 @@ describe('edge case 10: meso-tartaric acid', () => {
     expect(en.meso).toBe(true);
   });
 
-  it('(2R,3R) control: chiral, not meso', () => {
+  it('(2S,3S) control: chiral, not meso', () => {
     const atoms = zigzag(4);
     const o2 = above(atoms, 1, 'O');
     const o3 = below(atoms, 2, 'O');
@@ -436,7 +436,7 @@ describe('edge case 10: meso-tartaric acid', () => {
       [3, oSingle4, 1],
     ]);
     const zh = nameMolecule(built.molecule, 'zh');
-    expect(zh.name).toBe('(2R,3R)-2,3-二羟基丁二酸');
+    expect(zh.name).toBe('(2S,3S)-2,3-二羟基丁二酸');
     expect(zh.meso).toBe(false);
   });
 });
@@ -684,7 +684,7 @@ describe('edge case 13: retained names', () => {
     expect(nameMolecule(built.molecule, 'zh').retainedName).toBe('阿司匹林');
   });
 
-  it('crotonic acid: main (E)-but-2-enoic acid, retained crotonic acid', () => {
+  it('crotonic acid: main (2E)-but-2-enoic acid, retained crotonic acid', () => {
     const atoms = zigzag(4);
     const oDouble = above(atoms, 3, 'O');
     const oSingle = below(atoms, 3, 'O');
@@ -694,12 +694,12 @@ describe('edge case 13: retained names', () => {
       [3, oSingle, 1],
     ]);
     expect(nameMolecule(built.molecule, 'en').name).toBe(
-      '(E)-but-2-enoic acid'
+      '(2E)-but-2-enoic acid'
     );
     expect(nameMolecule(built.molecule, 'en').retainedName).toBe(
       'crotonic acid'
     );
-    expect(nameMolecule(built.molecule, 'zh').name).toBe('(E)-丁-2-烯酸');
+    expect(nameMolecule(built.molecule, 'zh').name).toBe('(2E)-丁-2-烯酸');
     expect(nameMolecule(built.molecule, 'zh').retainedName).toBe('巴豆酸');
   });
 });

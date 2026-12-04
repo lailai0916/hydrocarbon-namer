@@ -336,6 +336,32 @@ const compareOrientation = (a: ChainOrientation, b: ChainOrientation): number =>
   return a.substituentSignature.localeCompare(b.substituentSignature, 'en')
 }
 
+/** Break constitutional ties only: lower locant for Z before E / R before S.
+ * Do not order an unspecified configuration, or unlike descriptor classes. */
+const compareStereoOrientation = (
+  a: ChainOrientation, b: ChainOrientation, perceived: PerceivedMolecule,
+): number => {
+  const ranks = (orientation: ChainOrientation) => {
+    const { path } = orientation
+    const stereo = analyzeStereo(path, (id) => path.indexOf(id) + 1, perceived)
+    return [
+      ...stereo.doubleBonds.map((d) => ({ locant: d.locant, kind: 'alkene', value: d.descriptor === 'Z' ? 0 : 1 })),
+      ...stereo.centers.filter((c) => c.specified).map((c) => ({
+        locant: c.locant, kind: 'centre', value: c.descriptor === 'R' ? 0 : 1,
+      })),
+    ].sort((x, y) => x.locant - y.locant)
+  }
+  const x = ranks(a)
+  const y = ranks(b)
+  if (x.length !== y.length || x.some((token, i) => token.locant !== y[i].locant || token.kind !== y[i].kind)) {
+    return 0
+  }
+  for (let i = 0; i < x.length; i += 1) {
+    if (x[i].value !== y[i].value) return x[i].value - y[i].value
+  }
+  return 0
+}
+
 /** High-school orientation comparison (simple-first tie-break). */
 const compareOrientationHighSchool = (a: ChainOrientation, b: ChainOrientation): number => {
   const bySuffix = compareNumberArray(a.suffixLocants, b.suffixLocants)
@@ -725,8 +751,11 @@ export const nameChainParent = (
       const backward = evaluateChainOrientation(perceived, [...path].reverse(), principal, classify, language)
       if (backward.ok) reverse = backward.evaluation
     }
-    const orientation =
-      reverse && compareOrientation(reverse, forward.evaluation) < 0 ? reverse : forward.evaluation
+    const constitutionalOrder = reverse ? compareOrientation(reverse, forward.evaluation) : 0
+    const orientation = reverse &&
+      (constitutionalOrder || compareStereoOrientation(reverse, forward.evaluation, perceived)) < 0
+      ? reverse
+      : forward.evaluation
     const evaluation: ChainEvaluation = {
       path: orientation.path,
       length: orientation.path.length,
@@ -737,7 +766,7 @@ export const nameChainParent = (
       multiCount: orientation.doubleLocants.length + orientation.tripleLocants.length,
       substituentCount: orientation.substituents.length,
       orientation,
-      reverseOrientation: reverse && reverse !== orientation ? reverse : null,
+      reverseOrientation: reverse ? (reverse === orientation ? forward.evaluation : reverse) : null,
     }
     if (!best || compareChain(evaluation, best) < 0) best = evaluation
   }
