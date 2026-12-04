@@ -1,80 +1,202 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext } from 'react';
 
-export type Language = 'en' | 'zh'
+export type Language = 'en' | 'zh';
 
 const translations = {
   en: {
-    'app.title': 'Hydrocarbon Namer',
-    'app.description': 'An interactive web app for drawing chain hydrocarbons and generating their systematic names.',
+    'app.title': 'Organic Namer',
+    'app.description':
+      'An interactive web app for drawing organic molecules and generating their systematic names (IUPAC 2013).',
     'preference.switchLanguage': 'Switch language',
     'preference.toggleTheme': 'Toggle theme',
     'tool.select': 'Select',
     'tool.addCarbon': 'Add carbon',
+    'tool.addOxygen': 'Add oxygen',
+    'tool.addNitrogen': 'Add nitrogen',
+    'tool.addSulfur': 'Add sulfur',
+    'tool.addFluorine': 'Add fluorine',
+    'tool.addChlorine': 'Add chlorine',
+    'tool.addBromine': 'Add bromine',
+    'tool.addIodine': 'Add iodine',
     'tool.singleBond': 'Single bond',
     'tool.doubleBond': 'Double bond',
     'tool.tripleBond': 'Triple bond',
+    'tool.bondWedge': 'Wedge bond (out of plane)',
+    'tool.bondHash': 'Hashed bond (into plane)',
     'tool.delete': 'Delete',
+    'tool.atoms': 'Atoms',
+    'tool.groups': 'Functional groups',
+    'tool.rings': 'Rings',
+    'tool.bonds': 'Bonds',
+    'tool.stereo': 'Stereochemistry',
     'action.undo': 'Undo',
     'action.redo': 'Redo',
     'action.clear': 'Clear canvas',
+    'template.hydroxy': 'Hydroxy (-OH)',
+    'template.formyl': 'Formyl (-CHO)',
+    'template.carboxy': 'Carboxy (-COOH)',
+    'template.methoxycarbonyl': 'Methoxycarbonyl (-CO2CH3)',
+    'template.carbamoyl': 'Carbamoyl (-CONH2)',
+    'template.cyano': 'Cyano (-CN)',
+    'template.amino': 'Amino (-NH2)',
+    'template.nitro': 'Nitro (-NO2)',
+    'template.thiol': 'Thiol (-SH)',
+    'template.methoxy': 'Methoxy (-OCH3)',
+    'template.benzene': 'Benzene',
+    'template.cyclohexane': 'Cyclohexane',
+    'template.cyclopentane': 'Cyclopentane',
+    'template.furan': 'Furan',
+    'template.thiophene': 'Thiophene',
+    'template.pyrrole': 'Pyrrole',
+    'template.pyridine': 'Pyridine',
+    'template.pyrimidine': 'Pyrimidine',
     'panel.naming': 'Naming Information',
     'panel.currentName': 'Current name',
+    'panel.retainedName': 'Common / retained name',
     'panel.formula': 'Molecular formula',
     'panel.type': 'Type',
+    'panel.principalGroup': 'Principal functional group',
+    'panel.parentKind': 'Parent structure',
+    'panel.stereochemistry': 'Stereochemistry',
+    'panel.ruleTrace': 'Naming basis',
+    'panel.highSchoolVariant': 'High-school rule differs',
     'panel.statistics': 'Structure Statistics',
+    'panel.atoms': 'Atoms: {count}',
+    'panel.bonds': 'Bonds: {count}',
     'panel.carbonAtoms': 'Carbon atoms: {count}',
     'panel.carbonBonds': 'Carbon–carbon bonds: {count}',
     'panel.analysis': 'Naming Analysis',
     'panel.details': 'Notes',
-    'canvas.label': 'Interactive hydrocarbon structure canvas',
+    'panel.noPrincipalGroup': 'None (hydrocarbon)',
+    'panel.meso': 'Meso compound (achiral despite stereocentres)',
+    'panel.stereoUnspecified': 'Stereochemistry not specified',
+    'panel.parent.chain': 'Chain',
+    'panel.parent.ring': 'Ring',
+    'panel.parent.benzene': 'Benzene ring',
+    'panel.parent.fused': 'Fused ring system',
+    'panel.parent.spiro': 'Spiro compound',
+    'panel.parent.bridged': 'Bridged compound',
+    'panel.parent.heterocycle': 'Heterocycle',
+    'panel.parent.retained': 'Retained parent',
+    'gallery.title': 'Example Library',
+    'gallery.validation': 'Validation molecules',
+    'gallery.edge': 'Tricky cases',
+    'gallery.load': 'Load onto canvas',
+    'gallery.loaded': 'Loaded: {name}',
+    'canvas.label': 'Interactive organic structure canvas',
+    'canvas.stampHint':
+      'Click to place the template; click an atom to attach it there. Esc to cancel.',
+    'canvas.pressEsc': 'Esc to cancel',
   },
   zh: {
-    'app.title': '烃类命名器',
-    'app.description': '用于绘制链状烃并生成系统命名的交互式网页应用。',
+    'app.title': '有机物命名器',
+    'app.description':
+      '用于绘制有机分子并生成系统命名（IUPAC 2013）的交互式网页应用。',
     'preference.switchLanguage': '切换语言',
     'preference.toggleTheme': '切换主题',
     'tool.select': '选择',
     'tool.addCarbon': '添加碳',
+    'tool.addOxygen': '添加氧',
+    'tool.addNitrogen': '添加氮',
+    'tool.addSulfur': '添加硫',
+    'tool.addFluorine': '添加氟',
+    'tool.addChlorine': '添加氯',
+    'tool.addBromine': '添加溴',
+    'tool.addIodine': '添加碘',
     'tool.singleBond': '单键',
     'tool.doubleBond': '双键',
     'tool.tripleBond': '三键',
+    'tool.bondWedge': '楔形键（出平面）',
+    'tool.bondHash': '虚线键（入平面）',
     'tool.delete': '删除',
+    'tool.atoms': '原子',
+    'tool.groups': '官能团',
+    'tool.rings': '环',
+    'tool.bonds': '键',
+    'tool.stereo': '立体化学',
     'action.undo': '撤销',
     'action.redo': '重做',
     'action.clear': '清空画板',
+    'template.hydroxy': '羟基（-OH）',
+    'template.formyl': '醛基（-CHO）',
+    'template.carboxy': '羧基（-COOH）',
+    'template.methoxycarbonyl': '甲氧羰基（-CO2CH3）',
+    'template.carbamoyl': '氨基甲酰基（-CONH2）',
+    'template.cyano': '氰基（-CN）',
+    'template.amino': '氨基（-NH2）',
+    'template.nitro': '硝基（-NO2）',
+    'template.thiol': '巯基（-SH）',
+    'template.methoxy': '甲氧基（-OCH3）',
+    'template.benzene': '苯',
+    'template.cyclohexane': '环己烷',
+    'template.cyclopentane': '环戊烷',
+    'template.furan': '呋喃',
+    'template.thiophene': '噻吩',
+    'template.pyrrole': '吡咯',
+    'template.pyridine': '吡啶',
+    'template.pyrimidine': '嘧啶',
     'panel.naming': '命名信息',
     'panel.currentName': '当前名称',
+    'panel.retainedName': '俗名 / 保留名',
     'panel.formula': '分子式',
     'panel.type': '类型',
+    'panel.principalGroup': '主官能团',
+    'panel.parentKind': '母体',
+    'panel.stereochemistry': '立体化学',
+    'panel.ruleTrace': '命名依据',
+    'panel.highSchoolVariant': '高中规则不同',
     'panel.statistics': '结构统计',
+    'panel.atoms': '原子：{count}',
+    'panel.bonds': '化学键：{count}',
     'panel.carbonAtoms': '碳原子：{count}',
     'panel.carbonBonds': '碳碳键：{count}',
     'panel.analysis': '命名分析',
     'panel.details': '提示',
-    'canvas.label': '烃类结构交互画板',
+    'panel.noPrincipalGroup': '无（烃）',
+    'panel.meso': '内消旋体（有手性中心但无手性）',
+    'panel.stereoUnspecified': '未指定立体化学',
+    'panel.parent.chain': '链',
+    'panel.parent.ring': '环',
+    'panel.parent.benzene': '苯环',
+    'panel.parent.fused': '稠环',
+    'panel.parent.spiro': '螺环',
+    'panel.parent.bridged': '桥环',
+    'panel.parent.heterocycle': '杂环',
+    'panel.parent.retained': '保留母体',
+    'gallery.title': '示例库',
+    'gallery.validation': '验证分子',
+    'gallery.edge': '刁钻用例',
+    'gallery.load': '画到画布上',
+    'gallery.loaded': '已加载：{name}',
+    'canvas.label': '有机结构交互画板',
+    'canvas.stampHint': '点击放置模板；点击已有原子可接在该原子上。Esc 取消。',
+    'canvas.pressEsc': '按 Esc 取消',
   },
-} as const
+} as const;
 
-export type TranslationKey = keyof typeof translations.en
+export type TranslationKey = keyof typeof translations.en;
 
 export const createTranslator =
   (language: Language) =>
-  (key: TranslationKey, variables?: Record<string, string | number>): string => {
-    let text: string = translations[language][key] ?? translations.en[key]
+  (
+    key: TranslationKey,
+    variables?: Record<string, string | number>
+  ): string => {
+    let text: string = translations[language][key] ?? translations.en[key];
     for (const [name, value] of Object.entries(variables ?? {})) {
-      text = text.replaceAll(`{${name}}`, String(value))
+      text = text.replaceAll(`{${name}}`, String(value));
     }
-    return text
-  }
+    return text;
+  };
 
 type I18nValue = {
-  language: Language
-  t: ReturnType<typeof createTranslator>
-}
+  language: Language;
+  t: ReturnType<typeof createTranslator>;
+};
 
 export const I18nContext = createContext<I18nValue>({
   language: 'en',
   t: createTranslator('en'),
-})
+});
 
-export const useI18n = () => useContext(I18nContext)
+export const useI18n = () => useContext(I18nContext);

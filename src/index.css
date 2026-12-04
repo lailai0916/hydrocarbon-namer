@@ -15,6 +15,16 @@
   --canvas-pending: #2563eb;
   --canvas-atom: #ffffff;
   --canvas-atom-border: #d4d4d8;
+  /* Element colours (CPK-ish): C grey/white, O red, N blue, S yellow,
+     F/Cl green, Br brown, I purple. */
+  --element-c: #52525b;
+  --element-o: #dc2626;
+  --element-n: #2563eb;
+  --element-s: #ca8a04;
+  --element-f: #16a34a;
+  --element-cl: #16a34a;
+  --element-br: #92400e;
+  --element-i: #9333ea;
   color-scheme: light;
 }
 
@@ -30,6 +40,14 @@
   --canvas-pending: #60a5fa;
   --canvas-atom: #18181b;
   --canvas-atom-border: #52525b;
+  --element-c: #e4e4e7;
+  --element-o: #f87171;
+  --element-n: #60a5fa;
+  --element-s: #facc15;
+  --element-f: #4ade80;
+  --element-cl: #4ade80;
+  --element-br: #d97706;
+  --element-i: #c084fc;
   color-scheme: dark;
 }
 
