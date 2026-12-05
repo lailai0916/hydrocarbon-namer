@@ -3,6 +3,7 @@ import { useI18n, type TranslationKey } from '../i18n';
 
 interface InfoPanelProps {
   analysis: MoleculeAnalysis;
+  pending: boolean;
   atomCount: number;
   bondCount: number;
 }
@@ -55,7 +56,12 @@ const PARENT_KEY: Record<string, TranslationKey> = {
   retained: 'panel.parent.retained',
 };
 
-export function InfoPanel({ analysis, atomCount, bondCount }: InfoPanelProps) {
+export function InfoPanel({
+  analysis,
+  pending,
+  atomCount,
+  bondCount,
+}: InfoPanelProps) {
   const { t, language } = useI18n();
   const isOk = analysis.status === 'ok';
   const group = analysis.principalGroup
@@ -70,13 +76,17 @@ export function InfoPanel({ analysis, atomCount, bondCount }: InfoPanelProps) {
   if (analysis.meso) stereoParts.push(t('panel.meso'));
 
   return (
-    <aside className="h-full overflow-auto rounded-2xl border border-zinc-200 bg-white/90 p-4 shadow-sm backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/90">
+    <aside
+      aria-busy={pending}
+      className="h-full overflow-auto rounded-2xl border border-zinc-200 bg-white/90 p-4 shadow-sm backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/90"
+    >
       <div className="space-y-3">
         <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
           {t('panel.naming')}
         </h2>
 
         <div
+          role="status"
           className={`rounded-xl border px-3 py-2 text-sm font-medium ${statusStyleMap[analysis.status]}`}
         >
           {analysis.statusText}

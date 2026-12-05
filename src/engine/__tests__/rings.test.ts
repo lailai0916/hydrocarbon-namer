@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { nameMolecule } from '../namingEngine'
+import { analyzeMolecule } from '../analysisEngine'
 import { build, ring, ringBonds, type BuiltMolecule } from './testUtils'
 
 /**
@@ -292,5 +293,53 @@ describe('ring naming', () => {
     ])
     expect(nameMolecule(built.molecule, 'zh').name).toBe('双环[2.2.1]庚烷')
     expect(nameMolecule(built.molecule, 'en').name).toBe('bicyclo[2.2.1]heptane')
+  })
+})
+
+/** Para-linked benzene rings, as drawn with the editor's ring tool. */
+const linkedBenzenes = (count: number): BuiltMolecule => {
+  const atoms: Parameters<typeof build>[0] = []
+  const bonds: Parameters<typeof build>[1] = []
+  for (let i = 0; i < count; i += 1) {
+    const first = atoms.length
+    atoms.push(...ring(6, 100 + 220 * i, 300, 90, 0))
+    for (const [a, b, order] of ringBonds(6, [0, 2, 4])) {
+      bonds.push([first + a, first + b, order])
+    }
+    if (i > 0) bonds.push([first - 6, first + 3, 1])
+  }
+  return build(atoms, bonds)
+}
+
+describe('single-bond-linked ring substituents', () => {
+  it('names three benzene rings from the same entry point as the editor', () => {
+    const { molecule } = linkedBenzenes(3)
+    expect(analyzeMolecule(molecule, 'en')).toMatchObject({
+      status: 'ok', name: '1,4-diphenylbenzene', formula: 'C18H14',
+    })
+    expect(analyzeMolecule(molecule, 'zh')).toMatchObject({
+      status: 'ok', name: '1,4-二苯基苯', formula: 'C18H14',
+    })
+  })
+
+  it('retains a different substituent on the attachment atom', () => {
+    const atoms = [...ring(6, 100, 300, 90, 0), ...ring(6, 320, 300, 90, 0)]
+    atoms.push(['C', 220, 375])
+    const bonds: Parameters<typeof build>[1] = [...ringBonds(6, [0, 2, 4])]
+    bonds.push(...ringBonds(6).map(([a, b, order]): [number, number, typeof order] => [a + 6, b + 6, order]))
+    bonds.push([0, 9, 1], [9, 12, 1])
+    const { molecule } = build(atoms, bonds)
+    expect(analyzeMolecule(molecule, 'en')).toMatchObject({
+      status: 'ok', formula: 'C13H18', name: '(1-methyl-cyclohexyl)benzene',
+    })
+  })
+
+  it('completes analysis of ten linked rings without dropping the molecule', () => {
+    const { molecule } = linkedBenzenes(10)
+    expect(analyzeMolecule(molecule, 'en')).toMatchObject({ status: 'ok', formula: 'C60H42' })
+
+    // A pyridine at one end exercises the linked heterocycle path too.
+    const mixed = { ...molecule, atoms: molecule.atoms.map((a, i) => i === 1 ? { ...a, element: 'N' as const } : a) }
+    expect(analyzeMolecule(mixed, 'en')).toMatchObject({ status: 'ok', formula: 'C59H41N' })
   })
 })

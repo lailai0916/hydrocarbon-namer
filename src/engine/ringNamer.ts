@@ -15,7 +15,7 @@ import { SUFFIX_CAPABLE_KINDS } from './perception'
 import type { GroupKind } from '../model/functionalGroups'
 import type { SubstituentClassifier } from './substituents'
 import { analyzeStereo, buildCisTransAlias } from './stereo'
-import { collectRingSubstituents, nameHeterocycle } from './heterocycle'
+import { collectRingSubstituents, nameHeterocycle, type RingAttachment } from './heterocycle'
 
 /**
  * Ring naming: single rings (cycloalkane, cycloalkene, benzene), fused
@@ -51,24 +51,24 @@ const edgeKey = (a: AtomId, b: AtomId): string => (a < b ? `${a}|${b}` : `${b}|$
 
 export const nameRingSubstituent = (
   ring: Ring,
-  attachmentAtom: AtomId,
+  attachment: RingAttachment,
   perceived: PerceivedMolecule,
   language: Language,
   classify: SubstituentClassifier,
 ): RingSubstituentResult | null => {
+  const { atom: attachmentAtom } = attachment
   const { atomById } = perceived
   const elements = ring.atoms.map((id) => atomById.get(id)?.element ?? 'C')
   const allCarbon = elements.every((e) => e === 'C')
 
   // Benzene ring -> phenyl.
   if (ring.aromatic && ring.size === 6 && allCarbon) {
-    const ordered = numberRingWithAttachmentFirst(ring, attachmentAtom, perceived, language, classify, new Set())
-    if (!ordered) return { name: language === 'en' ? 'phenyl' : '苯基', sortKey: 'phenyl' }
-    const tokens = collectRingSubstituents(ordered, perceived, classify, new Set(), language) ?? []
-    // Remove the (non-existent) substituent at the attachment atom itself.
-    const filtered = tokens.filter((t) => t.locant !== 1)
-    if (filtered.length === 0) return { name: language === 'en' ? 'phenyl' : '苯基', sortKey: 'phenyl' }
-    const formatted = formatSubstituents(filtered, language)
+    const ordered = numberRingWithAttachmentFirst(ring, attachment, perceived, language, classify)
+    if (!ordered) return null
+    const tokens = collectRingSubstituents(ordered, perceived, classify, new Set(), language, attachment)
+    if (!tokens) return null
+    if (tokens.length === 0) return { name: language === 'en' ? 'phenyl' : '苯基', sortKey: 'phenyl' }
+    const formatted = formatSubstituents(tokens, language)
     const name =
       language === 'en' ? `${formatted.text}-phenyl` : `${formatted.text}-苯基`
     return { name, sortKey: 'phenyl' }
@@ -87,7 +87,7 @@ export const nameRingSubstituent = (
 
   // Heterocycle as a substituent: 2-furyl, 2-pyridyl, ...
   if (!allCarbon) {
-    const hetero = nameHeterocycle(ring, perceived, language, classify, new Set())
+    const hetero = nameHeterocycle(ring, perceived, language, classify, new Set(), attachment)
     if (hetero) {
       const locant = hetero.parentAtoms.indexOf(attachmentAtom) + 1
       const baseEn = hetero.enName.replace(/^(furan|thiophene|pyrrole|pyridine|pyrimidine|imidazole|thiazole|pyran|piperidine|morpholine)$/, (m) => {
@@ -109,14 +109,14 @@ export const nameRingSubstituent = (
       const name = language === 'en' ? `${locant}-${baseEn}` : `${locant}-${baseZh}`
       return { name, sortKey: baseEn }
     }
+    return null
   }
 
   // Cycloalkane / cycloalkene as a substituent: cyclohexyl, cyclohex-2-en-1-yl.
-  const ordered = numberRingWithAttachmentFirst(ring, attachmentAtom, perceived, language, classify, new Set())
+  const ordered = numberRingWithAttachmentFirst(ring, attachment, perceived, language, classify)
   if (!ordered) return null
-  const tokens = (collectRingSubstituents(ordered, perceived, classify, new Set(), language) ?? []).filter(
-    (t) => t.locant !== 1,
-  )
+  const tokens = collectRingSubstituents(ordered, perceived, classify, new Set(), language, attachment)
+  if (!tokens) return null
   const formatted = formatSubstituents(tokens, language)
   const doubleBonds = ringDoubleBondLocants(ordered, perceived)
   const root = getChainRoot(ring.size, language)
@@ -145,14 +145,13 @@ export const nameRingSubstituent = (
 /** Number a ring with the attachment atom first; direction by P-14. */
 const numberRingWithAttachmentFirst = (
   ring: Ring,
-  attachmentAtom: AtomId,
+  attachment: RingAttachment,
   perceived: PerceivedMolecule,
   language: Language,
   classify: SubstituentClassifier,
-  principalGroupAtoms: Set<AtomId>,
 ): AtomId[] | null => {
   const n = ring.atoms.length
-  const start = ring.atoms.indexOf(attachmentAtom)
+  const start = ring.atoms.indexOf(attachment.atom)
   if (start < 0) return null
   const candidates: AtomId[][] = []
   for (const dir of [1, -1]) {
@@ -162,7 +161,7 @@ const numberRingWithAttachmentFirst = (
   let bestKey: { locants: number[]; signature: string } | null = null
   for (const ordered of candidates) {
     const doubleLocants = ringDoubleBondLocants(ordered, perceived)
-    const tokens = collectRingSubstituents(ordered, perceived, classify, principalGroupAtoms, language)
+    const tokens = collectRingSubstituents(ordered, perceived, classify, new Set(), language, attachment)
     if (!tokens) continue
     const formatted = formatSubstituents(tokens, language)
     const key = { locants: [...doubleLocants, ...formatted.locants], signature: formatted.signature }
@@ -914,6 +913,7 @@ const nameSingleRingParent = (
         meso: hetero.meso,
       }
     }
+    return null
   }
 
   const suffix = ringSuffixGroups(ring, perceived)
@@ -1167,7 +1167,24 @@ export const nameRingParent = (
       if (rings.some((r) => r.atoms.some((a) => perceived.atomById.get(a)?.element !== 'C'))) value += 50
       return value
     }
-    return score(b) - score(a)
+    const seniority = score(b) - score(a)
+    if (seniority !== 0) return seniority
+    const benzene = (s: typeof a): Ring | undefined => {
+      if (s.kind !== 'single') return undefined
+      const ring = perceived.rings[s.ringIndices[0]]
+      return ring.aromatic && ring.size === 6 && ring.atoms.every((id) => perceived.atomById.get(id)?.element === 'C')
+        ? ring
+        : undefined
+    }
+    const ringA = benzene(a)
+    const ringB = benzene(b)
+    // Prefer more directly attached substituents on otherwise equivalent
+    // benzene parents (e.g. the middle ring of a terphenyl).
+    const branchCount = (ring?: Ring): number => ring?.atoms.reduce((n, id) =>
+      n + (perceived.adjacency.get(id) ?? []).filter(({ atomId, bond }) =>
+        bond.order === 1 && !ring.atoms.includes(atomId),
+      ).length, 0) ?? 0
+    return branchCount(ringB) - branchCount(ringA)
   })
   const system = systems[0]
   const rings = system.ringIndices.map((i) => perceived.rings[i])

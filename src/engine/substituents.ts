@@ -2,7 +2,7 @@ import type { AtomId, Element } from '../types/molecule'
 import type { Language } from '../i18n'
 import { getBondBetween } from '../utils/graphUtils'
 import { FUNCTIONAL_GROUPS, HALOGEN_PREFIX } from '../model/functionalGroups'
-import type { DetectedGroup, PerceivedMolecule } from './perception'
+import type { DetectedGroup, PerceivedMolecule, Ring } from './perception'
 import {
   buildRadicalBaseName,
   compareNumberArray,
@@ -36,6 +36,17 @@ export type SubstituentClassifier = (
 
 type Classified = { ok: true; name: string; sortKey: string } | { ok: false; reason?: string }
 
+interface RingBranch {
+  rings: Set<Ring>
+  depth: number
+}
+
+type NamedRingBranch = RingBranch & { named: Extract<Classified, { ok: true }> }
+
+// Each ring adds several frames (classifier, numbering, and collection).
+const MAX_RING_SUBSTITUENT_DEPTH = 64
+const MAX_RING_SUBSTITUENT_EXPANSIONS = 1024
+
 const isHalogen = (element: Element): boolean =>
   element === 'F' || element === 'Cl' || element === 'Br' || element === 'I'
 
@@ -53,6 +64,17 @@ const FUNCTIONAL_CARBON_KINDS = new Set([
 
 export const createSubstituentNamer = (perceived: PerceivedMolecule, language: Language): SubstituentClassifier => {
   const { adjacency, atomById, molecule } = perceived
+  const activeRings = new Set<Ring>()
+  let ringExpansions = 0
+  let currentBranch: RingBranch | undefined
+  // Different candidate numberings of the parent usually ask for the same
+  // directed branch. Reuse successes instead of expanding a ring tree again.
+  const ringNames = new Map<AtomId, Map<AtomId, NamedRingBranch>>()
+  const recordChildBranch = (child: RingBranch): void => {
+    if (!currentBranch) return
+    for (const childRing of child.rings) currentBranch.rings.add(childRing)
+    currentBranch.depth = Math.max(currentBranch.depth, child.depth + 1)
+  }
   const radicalNamer = createRadicalNamer(adjacency, language, (root, parent) => classify(root, parent))
 
   const elementOf = (id: AtomId): Element | undefined => atomById.get(id)?.element
@@ -363,8 +385,46 @@ export const createSubstituentNamer = (perceived: PerceivedMolecule, language: L
     if (perceived.ringAtomSet.has(root)) {
       const ring = perceived.rings.find((r) => r.atoms.includes(root))
       if (ring) {
-        const result = nameRingSubstituent(ring, root, perceived, language, classify)
-        if (result) return { ok: true, name: result.name, sortKey: result.sortKey }
+        if (activeRings.has(ring) || activeRings.size >= MAX_RING_SUBSTITUENT_DEPTH) {
+          return { ok: false, reason: 'cyclic or too deeply nested ring substituent' }
+        }
+        const cached = ringNames.get(root)?.get(parent)
+        if (cached) {
+          // A result cached in another parent context may itself visit one
+          // of our ancestors. Apply the same limits before shortcutting.
+          if (
+            activeRings.size + cached.depth > MAX_RING_SUBSTITUENT_DEPTH ||
+            [...activeRings].some((ancestor) => cached.rings.has(ancestor))
+          ) {
+            return { ok: false, reason: 'cyclic or too deeply nested ring substituent' }
+          }
+          recordChildBranch(cached)
+          return cached.named
+        }
+        // Failed branches may be retried under multiple numberings. Bound
+        // that work too, not just the number of recursive stack frames.
+        if (ringExpansions >= MAX_RING_SUBSTITUENT_EXPANSIONS) {
+          return { ok: false, reason: 'too many ring substituent branches' }
+        }
+        ringExpansions += 1
+        activeRings.add(ring)
+        const previousBranch = currentBranch
+        const branch: RingBranch = { rings: new Set([ring]), depth: 1 }
+        currentBranch = branch
+        try {
+          const result = nameRingSubstituent(ring, { atom: root, parent }, perceived, language, classify)
+          if (!result) return { ok: false, reason: 'unsupported ring substituent' }
+          const named = { ok: true as const, ...result }
+          const byParent = ringNames.get(root) ?? new Map<AtomId, NamedRingBranch>()
+          byParent.set(parent, { ...branch, named })
+          ringNames.set(root, byParent)
+          currentBranch = previousBranch
+          recordChildBranch(branch)
+          return named
+        } finally {
+          currentBranch = previousBranch
+          activeRings.delete(ring)
+        }
       }
     }
     // Functional carbon: carboxy / formyl / cyano / alkoxycarbonyl / carbamoyl / acyl.

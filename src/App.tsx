@@ -3,7 +3,6 @@ import { ExampleGallery } from './components/ExampleGallery';
 import { InfoPanel } from './components/InfoPanel';
 import { MoleculeCanvas } from './components/MoleculeCanvas';
 import { Toolbar } from './components/Toolbar';
-import { analyzeMolecule } from './engine/analysisEngine';
 import {
   addAtom,
   createEmptyMolecule,
@@ -18,6 +17,7 @@ import type { ExampleMolecule } from './model/examples';
 import type { MoleculeTemplate } from './model/templates';
 import type { AtomId, BondOrder, Element, ToolMode } from './types/molecule';
 import { useHistory } from './hooks/useHistory';
+import { useMoleculeAnalysis } from './hooks/useMoleculeAnalysis';
 import { createTranslator, I18nContext, useI18n, type Language } from './i18n';
 import { usePreferences, type Theme } from './hooks/usePreferences';
 
@@ -163,9 +163,9 @@ function AppContent({
       ? pendingBondStartId
       : null;
 
-  const analysis = useMemo(
-    () => analyzeMolecule(molecule, language),
-    [molecule, language]
+  const { analysis, pending: analysisPending } = useMoleculeAnalysis(
+    molecule,
+    language
   );
 
   const clearSelection = useCallback(() => {
@@ -488,6 +488,7 @@ function AppContent({
 
           <InfoPanel
             analysis={analysis}
+            pending={analysisPending}
             atomCount={molecule.atoms.length}
             bondCount={molecule.bonds.length}
           />

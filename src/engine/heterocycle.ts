@@ -81,6 +81,7 @@ export const nameHeterocycle = (
   language: Language,
   classify: SubstituentClassifier,
   principalGroupAtoms: Set<AtomId>,
+  attachment?: RingAttachment,
 ): HeterocycleResult | null => {
   const { adjacency, atomById } = perceived
   const n = ring.atoms.length
@@ -120,7 +121,7 @@ export const nameHeterocycle = (
         } else if (!orderedBonds.every((o, i) => o === template.bonds[i])) {
           continue
         }
-        return finishHeterocycle(template.zh, template.en, ordered, perceived, language, classify, principalGroupAtoms)
+        return finishHeterocycle(template.zh, template.en, ordered, perceived, language, classify, principalGroupAtoms, attachment)
       }
     }
   }
@@ -139,9 +140,9 @@ export const nameHeterocycle = (
       for (const dir of [1, -1]) {
         candidates.push(ring.atoms.map((_, i) => ring.atoms[(start + dir * i + n * 2) % n]))
       }
-      const best = pickBestNumbering(candidates, perceived, language, classify, principalGroupAtoms)
+      const best = pickBestNumbering(candidates, perceived, language, classify, principalGroupAtoms, attachment)
       if (!best) return null
-      return finishHeterocycle(hw.zh, hw.en, best, perceived, language, classify, principalGroupAtoms)
+      return finishHeterocycle(hw.zh, hw.en, best, perceived, language, classify, principalGroupAtoms, attachment)
     }
   }
 
@@ -154,6 +155,7 @@ const pickBestNumbering = (
   language: Language,
   classify: SubstituentClassifier,
   principalGroupAtoms: Set<AtomId>,
+  attachment?: RingAttachment,
 ): AtomId[] | null => {
   interface Scored {
     ordered: AtomId[]
@@ -162,7 +164,7 @@ const pickBestNumbering = (
   }
   let best: Scored | null = null
   for (const ordered of candidates) {
-    const scored = scoreNumbering(ordered, perceived, language, classify, principalGroupAtoms)
+    const scored = scoreNumbering(ordered, perceived, language, classify, principalGroupAtoms, attachment)
     if (!scored) continue
     if (
       !best ||
@@ -182,11 +184,18 @@ const scoreNumbering = (
   language: Language,
   classify: SubstituentClassifier,
   principalGroupAtoms: Set<AtomId>,
+  attachment?: RingAttachment,
 ): { ordered: AtomId[]; locants: number[]; signature: string } | null => {
-  const tokens = collectRingSubstituents(ordered, perceived, classify, principalGroupAtoms, language)
+  const tokens = collectRingSubstituents(ordered, perceived, classify, principalGroupAtoms, language, attachment)
   if (!tokens) return null
   const formatted = formatSubstituents(tokens, language)
   return { ordered, locants: formatted.locants, signature: formatted.signature }
+}
+
+/** The incoming bond belongs to the parent fragment, not this substituent. */
+export interface RingAttachment {
+  atom: AtomId
+  parent: AtomId
 }
 
 /** Substituent tokens for a numbered ring (atoms not in the principal group). */
@@ -196,6 +205,7 @@ export const collectRingSubstituents = (
   classify: SubstituentClassifier,
   principalGroupAtoms: Set<AtomId>,
   language: Language,
+  attachment?: RingAttachment,
 ): SubstituentToken[] | null => {
   const { adjacency } = perceived
   // Skip neighbours that belong to the same ring SYSTEM as the parent ring
@@ -221,6 +231,7 @@ export const collectRingSubstituents = (
     const atomId = ordered[i]
     const locant = i + 1
     for (const neighbor of adjacency.get(atomId) ?? []) {
+      if (atomId === attachment?.atom && neighbor.atomId === attachment.parent) continue
       if (systemAtoms.has(neighbor.atomId)) continue
       if (principalGroupAtoms.has(neighbor.atomId)) continue
       // A double-bonded O on a ring atom is an oxo substituent (unless the
@@ -250,8 +261,10 @@ const finishHeterocycle = (
   language: Language,
   classify: SubstituentClassifier,
   principalGroupAtoms: Set<AtomId>,
-): HeterocycleResult => {
-  const tokens = collectRingSubstituents(ordered, perceived, classify, principalGroupAtoms, language) ?? []
+  attachment?: RingAttachment,
+): HeterocycleResult | null => {
+  const tokens = collectRingSubstituents(ordered, perceived, classify, principalGroupAtoms, language, attachment)
+  if (!tokens) return null
   const formatted = formatSubstituents(tokens, language)
   const locantOf = (atomId: AtomId): number => ordered.indexOf(atomId) + 1
   const stereo = analyzeStereo(ordered, locantOf, perceived)
