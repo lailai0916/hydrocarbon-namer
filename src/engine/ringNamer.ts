@@ -64,7 +64,7 @@ export const nameRingSubstituent = (
   // Benzene ring -> phenyl.
   if (ring.aromatic && ring.size === 6 && allCarbon) {
     const ordered = numberRingWithAttachmentFirst(ring, attachment, perceived, language, classify)
-    if (!ordered) return null
+  if (!ordered) return null
     const tokens = collectRingSubstituents(ordered, perceived, classify, new Set(), language, attachment)
     if (!tokens) return null
     if (tokens.length === 0) return { name: language === 'en' ? 'phenyl' : '苯基', sortKey: 'phenyl' }
@@ -157,7 +157,7 @@ const numberRingWithAttachmentFirst = (
   for (const dir of [1, -1]) {
     candidates.push(ring.atoms.map((_, i) => ring.atoms[(start + dir * i + n * 2) % n]))
   }
-  let best: AtomId[] | null = null
+  let best: AtomId[] = []
   let bestKey: { locants: number[]; signature: string } | null = null
   for (const ordered of candidates) {
     const doubleLocants = ringDoubleBondLocants(ordered, perceived)
@@ -175,7 +175,7 @@ const numberRingWithAttachmentFirst = (
       bestKey = key
     }
   }
-  return best
+  return best.length === 0 ? null : best
 }
 
 /** Double-bond locants for a numbered ring (lower atom of each double bond). */
@@ -205,12 +205,16 @@ interface FusedTemplate {
   aromatic: boolean
   /** Ring sizes in the system. */
   ringSizes: number[]
+  /** Linear acene (naphthalene, tetracene): a row-based numbering where every
+   *  peripheral atom is an alpha position. */
+  linear?: boolean
 }
 
 const FUSED_TEMPLATES: FusedTemplate[] = [
   {
     zh: '萘',
     en: 'naphthalene',
+    linear: true,
     peripheral: [1, 2, 3, 4, '4a', 5, 6, 7, 8, '8a'],
     aromatic: true,
     ringSizes: [6, 6],
@@ -232,51 +236,71 @@ const FUSED_TEMPLATES: FusedTemplate[] = [
   {
     zh: '菲',
     en: 'phenanthrene',
-    peripheral: [1, 2, 3, 4, '4a', 5, 6, 7, 8, '8a', 9, '10a', 10, '4b'],
+    peripheral: [1, 2, 3, 4, '4a', 5, 6, 7, 8, '8a', 9, '4b', 10, '10a'],
     aromatic: true,
     ringSizes: [6, 6, 6],
+  },
+  {
+    zh: '并四苯',
+    en: 'tetracene',
+    peripheral: [1, 2, 3, 4, '4a', 5, 6, '6a', 7, 8, '8a', 9, 10, '10a', 11, 12, '12a', '5a'],
+    aromatic: true,
+    ringSizes: [6, 6, 6, 6],
+    linear: true,
+  },
+  {
+    zh: '并五苯',
+    en: 'pentacene',
+    peripheral: [1, 2, 3, 4, '4a', 5, 6, '6a', 7, 8, '8a', 9, 10, '10a', 11, 12, '12a', 13, 14, '14a', 15, 16, '16a', '5a'],
+    aromatic: true,
+    ringSizes: [6, 6, 6, 6, 6],
+    linear: true,
   },
 ]
 
 /** Peripheral cycle of a fused system: edges in exactly one ring, walked into a cycle. */
 const peripheralCycle = (rings: Ring[]): AtomId[] | null => {
-  const edgeCount = new Map<string, number>()
-  const edgeAtoms = new Map<string, [AtomId, AtomId]>()
+  const source: Array<[AtomId, AtomId]> = []
   for (const ring of rings) {
-    const n = ring.atoms.length
-    for (let i = 0; i < n; i += 1) {
-      const a = ring.atoms[i]
-      const b = ring.atoms[(i + 1) % n]
-      const key = edgeKey(a, b)
-      edgeCount.set(key, (edgeCount.get(key) ?? 0) + 1)
-      edgeAtoms.set(key, [a, b])
-    }
+    const total = ring.atoms.length
+    for (let i = 0; i < total; i += 1) source.push([ring.atoms[i], ring.atoms[(i + 1) % total]])
   }
-  const peripheralEdges = [...edgeCount.entries()].filter(([, c]) => c === 1).map(([k]) => edgeAtoms.get(k) as [AtomId, AtomId])
-  if (peripheralEdges.length === 0) return null
+  const edges: Array<[AtomId, AtomId]> = []
+  for (const [a, b] of source) {
+    let seen = 0
+    for (const [c, d] of source) if ((a === c && b === d) || (a === d && b === c)) seen += 1
+    if (seen === 1) edges.push([a, b])
+  }
+  if (edges.length === 0) return null
   const adj = new Map<AtomId, AtomId[]>()
-  for (const [a, b] of peripheralEdges) {
-    if (!adj.has(a)) adj.set(a, [])
-    if (!adj.has(b)) adj.set(b, [])
-    adj.get(a)?.push(b)
-    adj.get(b)?.push(a)
+  for (const [a, b] of edges) {
+    const la = adj.get(a)
+    if (la === undefined) adj.set(a, [b])
+    else la.push(b)
+    const lb = adj.get(b)
+    if (lb === undefined) adj.set(b, [a])
+    else lb.push(a)
   }
-  // Walk the cycle.
-  const start = peripheralEdges[0][0]
+  const start = edges[0][0]
   const cycle: AtomId[] = [start]
   let prev: AtomId | null = null
   let current = start
-  while (true) {
-    const nbrs = adj.get(current) ?? []
-    const next = nbrs.find((n) => n !== prev)
-    if (!next) return null
+  for (let step = 0; step <= edges.length; step += 1) {
+    const nbrs = adj.get(current)
+    if (nbrs === undefined) return null
+    let next: AtomId | null = null
+    for (const candidate of nbrs) {
+      if (candidate === prev) continue
+      if (candidate === current) continue
+      if (next === null) next = candidate
+    }
+    if (next === null) return null
     if (next === start) break
     cycle.push(next)
     prev = current
     current = next
-    if (cycle.length > peripheralEdges.length + 1) return null
   }
-  return cycle.length === peripheralEdges.length ? cycle : null
+  return cycle.length === edges.length ? cycle : null
 }
 
 /** Bridgehead atoms of a fused system (atoms in two or more rings). */
@@ -308,16 +332,12 @@ const fusedNumberings = (
   if (oneIndex < 0) return []
 
   const results: Array<{ labels: Map<AtomId, string>; ordered: AtomId[] }> = []
-  // Position 1 must be an alpha carbon: a non-bridgehead atom adjacent to a bridgehead.
+  // Position 1 is an alpha position (P-14.3): adjacent to a bridgehead. Linear
+  // acenes number by rows, so every peripheral atom is one there (tetracene has
+  // no 2-, 3-, 12- or 13-position).
   const alphaIndices = cycle
-    .map((atom, i) => ({ atom, i }))
-    .filter(({ atom, i }) => {
-      if (bridgeheads.has(atom)) return false
-      const prev = cycle[(i - 1 + n) % n]
-      const next = cycle[(i + 1) % n]
-      return bridgeheads.has(prev) || bridgeheads.has(next)
-    })
-    .map(({ i }) => i)
+    .map((atom, i) => i)
+    .filter((i) => template.linear === true || bridgeheads.has(cycle[(i - 1 + n) % n]) || bridgeheads.has(cycle[(i + 1) % n]))
 
   for (const start of alphaIndices) {
     for (const dir of [1, -1]) {
@@ -347,7 +367,11 @@ const fusedNumberings = (
     }
   }
 
-  // Score by P-14 (suffix locants, then substituent locants, then alphabetical).
+  // Score by P-14.2.2 criterion (a): the HRA locants, measured on the skeleton
+  // that includes the suffix atoms (anthracene-9,10-dione is 9,10, not 1,4),
+  // then by the full substituent locant set, then the alphabetical signature.
+  // Maximum-double-bond (criterion (b)) never discriminates here: every
+  // candidate numbering names the same set of conjugated rings.
   const scored = results
     .map((r) => {
       const locantOf = (atomId: AtomId): number => {
@@ -364,9 +388,10 @@ const fusedNumberings = (
       )
       if (!tokens) return null
       const formatted = formatSubstituents(tokens, language)
+      const skeletonLocants = [...suffixLocants, ...formatted.locants].sort((a, b) => a - b)
       return {
         ...r,
-        locants: [...suffixLocants, ...formatted.locants],
+        locants: skeletonLocants,
         signature: formatted.signature,
         locantOf,
         suffixLocants,
@@ -1202,10 +1227,16 @@ export const nameRingParent = (
   }
 
   if (system.kind === 'single') {
-    return finalize(nameSingleRingParent(rings[0], perceived, language, classify))
+    return finalize(
+      nameQuinoneParent(rings, perceived, language) ??
+        nameSingleRingParent(rings[0], perceived, language, classify),
+    )
   }
   if (system.kind === 'fused') {
-    return finalize(nameFusedParent(rings, perceived, language, classify, principalGroupAtoms))
+    return finalize(
+      nameQuinoneParent(rings, perceived, language) ??
+        nameFusedParent(rings, perceived, language, classify, principalGroupAtoms),
+    )
   }
   if (system.kind === 'spiro') {
     return finalize(nameSpiroParent(rings, perceived, language, classify, principalGroupAtoms))
@@ -1298,6 +1329,151 @@ const fusedSuffixName = (
   return count === 1 ? `${baseZh}-${locantText}-${word}` : `${baseZh}-${locantText}-${getMultiplier(count, 'zh')}${word}`
 }
 
+/* ------------------------------------------------------------------ */
+/* Quinones                                                            */
+/* ------------------------------------------------------------------ */
+
+interface QuinoneRetained {
+  retainedZh: string
+  retainedEn: string
+  stemEn: string
+  stemZh: string
+}
+
+/** Retained quinone names keyed by the ring size of the aromatic ring that
+ *  carries the two oxo groups (P-64.3.1). */
+const quinoneRetained = (ringCount: number, ringSize: number): QuinoneRetained | null => {
+  if (ringCount === 1 && ringSize === 6) {
+    return { retainedZh: '苯醌', retainedEn: 'benzoquinone', stemEn: 'cyclohexa', stemZh: '环己' }
+  }
+  if (ringCount === 2) return { retainedZh: '萘醌', retainedEn: 'naphthoquinone', stemEn: 'naphthalene', stemZh: '萘' }
+  if (ringCount === 3) return { retainedZh: '蒽醌', retainedEn: 'anthraquinone', stemEn: 'anthracene', stemZh: '蒽' }
+  return null
+}
+
+/** Preferred locants of the two oxo groups in a retained quinone: 1,4 for a
+ *  benzene ring, 1,4 for naphthalene, 9,10 for anthracene. */
+const quinoneLocants = (ringCount: number, first: number, second: number): number[] => {
+  if (ringCount === 1) {
+    const low = first < second ? first : second
+    const high = first < second ? second : first
+    return [low, high]
+  }
+  if (ringCount === 2) return [1, 4]
+  return [9, 10]
+}
+
+/** Locant of one particular atom in an aromatic ring, numbered from `startAtom`. */
+const ringLocantFrom = (ring: Ring, startAtom: AtomId, atomId: AtomId): number | null => {
+  const n = ring.atoms.length
+  const start = ring.atoms.indexOf(startAtom)
+  if (start < 0) return null
+  for (const dir of [1, -1]) {
+    for (let k = 0; k < n; k += 1) {
+      if (ring.atoms[(start + dir * k + n * 2) % n] === atomId) return k + 1
+    }
+  }
+  return null
+}
+
+/** Peripheral ordering of a fused quinone: position 1 goes to an alpha position
+ *  of the oxo-bearing ring, then round the peripheral cycle (10 -> 10a -> 9 -> 9a
+ *  for anthracene, 9 -> 10a -> 10 -> 9a for phenanthrene). */
+const fusedQuinoneOrdering = (rings: Ring[], host: Ring, first: AtomId): AtomId[] | null => {
+  const cycle = peripheralCycle(rings)
+  if (cycle === null) return null
+  const n = cycle.length
+  // The first ring runs from the upper-right bridgehead to the lower-right one
+  // (10a -> 9 -> 9a in anthraquinone); the rest of that nearest ring stays
+  // behind so that the long middle ring falls on the "ahead" half. Heading
+  // round the cycle, a start whose first half holds the host ring is an alpha
+  // position of that ring (P-64.3.1 preferred numbering).
+  const runsFrom = (index: number): number => {
+    let ok = 0
+    for (let k = 1; k < (n - 1) / 2; k += 1) {
+      if (host.atoms.includes(cycle[(index + k) % n])) ok = 1
+    }
+    return ok * (host.atoms.includes(cycle[index]) ? 1 : 0)
+  }
+  let chosen = -1
+  let chosenIndex = n
+  for (let startIndex = 0; startIndex < n; startIndex += 1) {
+    if (runsFrom(startIndex) < 1) continue
+    const indexOfFirst = (cycle.indexOf(first, startIndex) - startIndex + n) % n + 1
+    if (indexOfFirst < 1) continue
+    if (chosen >= 0 && indexOfFirst >= chosenIndex) continue
+    chosen = startIndex
+    chosenIndex = indexOfFirst
+  }
+  if (chosen < 0) return null
+  const ordered: AtomId[] = []
+  for (let k = 0; k < n; k += 1) ordered.push(cycle[(chosen + k) % n])
+  return ordered
+}
+
+/** Fused quinone parent: 蒽-9,10-二酮（蒽醌）/ anthracene-9,10-dione (anthraquinone). */
+const nameQuinoneParent = (
+  rings: Ring[],
+  perceived: PerceivedMolecule,
+  language: Language,
+): RingNamingResult | null => {
+  const allAtoms = new Set<AtomId>()
+  for (const ring of rings) for (const atomId of ring.atoms) allAtoms.add(atomId)
+  const oxo: AtomId[] = []
+  for (const group of perceived.groups) {
+    if (group.kind !== 'ketone') continue
+    if (group.carbonylC === undefined) continue
+    if (!allAtoms.has(group.carbonylC)) continue
+    oxo.push(group.carbonylC)
+  }
+  if (oxo.length !== 2) return null
+  const first = oxo[0]
+  const second = oxo[1]
+  if (first === second) return null
+  const hosts: Ring[] = []
+  for (const ring of rings) {
+    if (!ring.aromatic) continue
+    const hasFirst = ring.atoms.includes(first) ? 1 : 0
+    const hasSecond = ring.atoms.includes(second) ? 1 : 0
+    if (hasFirst + hasSecond === 2) hosts.push(ring)
+  }
+  if (hosts.length !== 1) return null
+  const host = hosts[0]
+  const retained = quinoneRetained(rings.length, host.atoms.length)
+  if (retained === null) return null
+  let ordered: AtomId[] | null = null
+  if (rings.length === 1) ordered = host.atoms.slice()
+  else ordered = fusedQuinoneOrdering(rings, host, first)
+  if (ordered === null) return null
+  const orderedList: AtomId[] = ordered
+  let firstLocant = 0
+  for (let index = 0; index < orderedList.length; index += 1) {
+    if (orderedList[index] === first) firstLocant = index + 1
+  }
+  let secondLocant = 0
+  for (let index = 0; index < orderedList.length; index += 1) {
+    if (orderedList[index] === second) secondLocant = index + 1
+  }
+  if (firstLocant < 1) return null
+  if (secondLocant < 1) return null
+  const locants = quinoneLocants(rings.length, firstLocant, secondLocant)
+  const locantText = locants.join(',')
+  const baseEn = retained.stemEn + '-' + locantText + '-dione'
+  const baseZh = retained.stemZh + '-' + locantText + '-二酮'
+  const name = language === 'en'
+    ? baseEn + ' (' + retained.retainedEn + ')'
+    : baseZh + '（' + retained.retainedZh + '）'
+  return {
+    name,
+    type: 'quinone',
+    parentKind: 'fused',
+    principalGroup: 'ketone',
+    ruleTrace: [language === 'en' ? 'Retained quinone parent' : '醌类保留名母体'],
+    analysis: [language === 'en' ? 'Parent: ' + retained.retainedEn : '母体：' + retained.retainedZh],
+    parentAtoms: ordered,
+  }
+}
+
 const nameFusedParent = (
   rings: Ring[],
   perceived: PerceivedMolecule,
@@ -1309,22 +1485,24 @@ const nameFusedParent = (
   const template = FUSED_TEMPLATES.find(
     (t) => t.aromatic === aromatic && t.ringSizes.length === rings.length && t.ringSizes.every((s, i) => s === rings[i].size),
   )
+  // No fused template covers this ring shape (e.g. rings joined at two
+  // non-adjacent faces): leave the system to the other namers instead of
+  // indexing the templates.
   if (!template) return null
   const suffix = fusedSuffixGroups(rings, perceived)
   const suffixAtoms = new Set(suffix?.atoms ?? [])
+  const ringGroups = new Set<string>(suffix ? [suffix.kind] : [])
+  // An -OH on an aromatic fused ring is a phenol suffix (the detector reports
+  // the aromatic alcohol as 'phenol'), so the same groups are not repeated as
+  // a "hydroxy" substituent.
+  if (suffix?.kind === 'phenol') ringGroups.add('alcohol')
+  if (suffix?.kind === 'phenol') ringGroups.add('phenol')
   // Claim the suffix group's atoms so they are not named as substituents.
+  const claimed = new Set(suffixAtoms)
   if (suffix) {
-    const allAtoms = new Set(rings.flatMap((r) => r.atoms))
     for (const g of perceived.groups) {
-      if (g.kind !== suffix.kind) continue
-      if (!g.anchorC) continue
-      let atom: AtomId | null = null
-      if (allAtoms.has(g.anchorC)) atom = g.anchorC
-      else {
-        const neighbours = perceived.adjacency.get(g.anchorC) ?? []
-        atom = neighbours.find((n) => allAtoms.has(n.atomId))?.atomId ?? null
-      }
-      if (!atom) continue
+      if (!ringGroups.has(g.kind)) continue
+      if (g.carbonylC === undefined || !suffixAtoms.has(g.carbonylC)) continue
       if (g.carbonylC) principalGroupAtoms.add(g.carbonylC)
       if (g.hetero) principalGroupAtoms.add(g.hetero)
       if (g.alkoxyO) principalGroupAtoms.add(g.alkoxyO)
@@ -1336,7 +1514,16 @@ const nameFusedParent = (
   const numberings = fusedNumberings(rings, template, perceived, language, classify, principalGroupAtoms, suffixAtoms)
   if (numberings.length === 0) return null
   const best = numberings[0]
-  const tokens = collectRingSubstituents(best.ordered, perceived, classify, principalGroupAtoms, language) ?? []
+  const substituentAtoms = new Set(principalGroupAtoms)
+  for (const atomId of claimed) substituentAtoms.add(atomId)
+  // The suffix's own heteroatom (the O of -OH) also hangs off the ring.
+  for (const g of perceived.groups) {
+    if (!ringGroups.has(g.kind)) continue
+    if (g.hetero) substituentAtoms.add(g.hetero)
+    if (g.n) substituentAtoms.add(g.n)
+    if (g.sulfur) substituentAtoms.add(g.sulfur)
+  }
+  const tokens = collectRingSubstituents(best.ordered, perceived, classify, substituentAtoms, language) ?? []
   const formatted = formatSubstituents(tokens, language)
   const locantOf = (atomId: AtomId): number => {
     const label = best.labels.get(atomId)
@@ -1348,8 +1535,7 @@ const nameFusedParent = (
     : language === 'en'
       ? template.en
       : template.zh
-  const subText = formatted.text
-  const name = `${stereo.prefix}${joinSubParent(subText, base)}`
+  const name = `${stereo.prefix}${joinSubParent(formatted.text, base)}`
   return {
     name,
     type: 'fused',

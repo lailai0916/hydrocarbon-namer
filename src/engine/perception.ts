@@ -150,7 +150,195 @@ const pathInTree = (parent: Map<AtomId, AtomId | null>, from: AtomId, to: AtomId
 
 const canonicalCycleKey = (edges: Set<string>): string => [...edges].sort().join(';')
 
-const findSSSR = (molecule: Molecule, adjacency: Map<AtomId, AdjacentNode[]>): AtomId[][] => {
+/** All six-membered cycles that trace a drawn hexagon (regular or rotated). */
+const hexArea = (ring: AtomId[], atomById: Map<AtomId, Atom>): number => {
+  let sum = 0
+  for (let i = 0; i < ring.length; i += 1) {
+    const from = atomById.get(ring[i])
+    const to = atomById.get(ring[(i + 1) % ring.length])
+    if (!from || !to) return 0
+    sum += from.x * to.y - to.x * from.y
+  }
+  return sum / 2
+}
+
+const hexRotation = (ring: AtomId[], atomById: Map<AtomId, Atom>): number => {
+  let cx = 0
+  let cy = 0
+  for (const id of ring) {
+    const atom = atomById.get(id)
+    if (!atom) return -1
+    cx += atom.x
+    cy += atom.y
+  }
+  cx = cx / ring.length
+  cy = cy / ring.length
+  let turn = 0
+  for (let i = 0; i < ring.length; i += 1) {
+    const from = atomById.get(ring[i])
+    const to = atomById.get(ring[(i + 1) % ring.length])
+    if (!from || !to) return -1
+    turn += (from.x - cx) * (to.y - cy) - (from.y - cy) * (to.x - cx)
+  }
+  return turn > 0 ? 1 : -1
+}
+
+// A drawn hexagon comes back as six atoms, but the join to the next ring can
+// look like a shortcut across two corners. Normalising lets every closed walk
+// end on the same six vertices so panel lookup sees one hexagon per ring.
+const hexPerimeter = (ring: AtomId[], atomById: Map<AtomId, Atom>): AtomId[] | null => {
+  const cx = ring.reduce((sum, id) => sum + (atomById.get(id)?.x ?? 0), 0) / ring.length
+  const cy = ring.reduce((sum, id) => sum + (atomById.get(id)?.y ?? 0), 0) / ring.length
+  const ranked = ring.map((id) => ({
+    id,
+    angle: Math.atan2((atomById.get(id)?.y ?? 0) - cy, (atomById.get(id)?.x ?? 0) - cx),
+  }))
+  ranked.sort((a, b) => a.angle - b.angle)
+  const sorted = ranked.map((entry) => entry.id)
+  const turn = hexRotation(sorted, atomById)
+  return turn > 0 ? sorted : sorted.slice().reverse()
+}
+const drawnHexagons = (molecule: Molecule): { edges: Set<string>; atoms: AtomId[] }[] => {
+  const atomById = new Map(molecule.atoms.map((a) => [a.id, a]))
+  const neighbors = new Map<AtomId, AtomId[]>()
+  for (const bond of molecule.bonds) {
+    const left = neighbors.get(bond.a) ?? []
+    left.push(bond.b)
+    neighbors.set(bond.a, left)
+    const right = neighbors.get(bond.b) ?? []
+    right.push(bond.a)
+    neighbors.set(bond.b, right)
+  }
+  const out: { edges: Set<string>; atoms: AtomId[] }[] = []
+  const seen = new Set<string>()
+  // Depth-first walk from every atom, keeping the walk simple.
+  const record = (path: AtomId[]): void => {
+    if (path.length !== 6) return
+    if (hexRotation(path, atomById) < 0) return
+    if (Math.abs(hexArea(path, atomById)) < 900) return
+    const key = [...path].sort().join(',')
+    if (seen.has(key)) return
+    seen.add(key)
+    const edges = new Set<string>()
+    for (let i = 0; i < path.length; i += 1) {
+      edges.add(edgeKey(path[i], path[(i + 1) % path.length]))
+    }
+    const trimmed = hexPerimeter(path, atomById)
+    if (trimmed === null) return
+    const tight = new Set<string>()
+    for (let i = 0; i < trimmed.length; i += 1) {
+      tight.add(edgeKey(trimmed[i], trimmed[(i + 1) % trimmed.length]))
+    }
+    out.push({ edges: tight, atoms: trimmed })
+  }
+  const walk = (path: AtomId[]): void => {
+    if (path.length === 6) {
+      const last = path[path.length - 1]
+      const closes = neighbors.get(last) ?? []
+      for (const next of closes) {
+        if (next === path[0]) record(path)
+      }
+      return
+    }
+    const nexts = neighbors.get(path[path.length - 1]) ?? []
+    for (const next of nexts) {
+      if (path.includes(next)) continue
+      if (next < path[0]) continue
+      path.push(next)
+      walk(path)
+      path.pop()
+    }
+  }
+  for (const atom of molecule.atoms) walk([atom.id])
+  return out
+}
+
+
+/** Classification of one ring system by how its rings touch. Rings that share
+ *  the bond between two atoms are fused; rings meeting at one atom are spiro;
+ *  rings joined through longer bridges are bridged (ortho-fused rings, whose
+ *  shared bond lies on the system's perimeter, are fused even when the sketch
+ *  leaves a ring undrawn as a panel — that is how phenanthrene is drawn). */
+const classifyRingSystem = (
+  rings: Ring[],
+  system: number[],
+  adjacency: Map<AtomId, AdjacentNode[]>,
+  molecule: Molecule,
+  atomById: Map<AtomId, Atom>,
+  panels: DrawnPanel[],
+): RingSystemKind => {
+  if (system.length < 2) return 'single'
+  let fused = 0
+  let spiro = 0
+  let wide = 0
+  for (const index of system) {
+    const left = rings[index].atoms
+    let neighbours = 0
+    for (const other of system) {
+      if (other === index) continue
+      const right = rings[other].atoms
+      let common = 0
+      let first: AtomId = ''
+      let second: AtomId = ''
+      for (const atom of left) {
+        if (right.indexOf(atom) >= 0) {
+          if (common === 0) first = atom
+          if (common === 1) second = atom
+          common = common + 1
+        }
+      }
+      if (common === 1) {
+        spiro = spiro + 1
+        neighbours = neighbours + 1
+      }
+      const paired = common === 2 ? getBondBetween(adjacency, first, second) !== null : false
+      if (paired) {
+        fused = fused + 1
+        neighbours = neighbours + 1
+      }
+    }
+    if (neighbours > 2) wide = wide + 1
+  }
+  const fusedPairs = Math.floor(fused / 2)
+  if (fusedPairs === 0 && spiro > 0 && wide === 0) return 'spiro'
+  if (fusedPairs === 0) return 'bridged'
+  if (wide > 0) return 'bridged'
+  let drawn = 0
+  for (const index of system) {
+    const ringAtoms = rings[index].atoms
+    for (const panel of panels) {
+      const inside = ringAtoms.reduce((n, id) => n + (panel.atoms.indexOf(id) >= 0 ? 1 : 0), 0)
+      if (inside < ringAtoms.length) continue
+      drawn = drawn + 1
+    }
+  }
+  if (drawn * 2 >= system.length) return 'fused'
+  // Every shared bond on the perimeter describes ortho-fusion (phenanthrene),
+  // which needs no drawn panel of the middle ring.
+  let edges = 0
+  const onPerimeter = new Set<string>()
+  for (const index of system) {
+    const ringAtoms = rings[index].atoms
+    const total = ringAtoms.length
+    for (let i = 0; i < total; i += 1) {
+      const a = ringAtoms[i]
+      const b = ringAtoms[(i + 1) % total]
+      edges = edges + 1
+      for (const other of system) {
+        if (other === index) continue
+        const right = rings[other].atoms
+        const ia = right.indexOf(a)
+        const ib = right.indexOf(b)
+        if (ia < 0 || ib < 0 || (ia - ib + right.length) % right.length !== 1) continue
+        onPerimeter.add(a < b ? a + '|' + b : b + '|' + a)
+      }
+    }
+  }
+  if (onPerimeter.size === fusedPairs) return 'fused'
+  return 'bridged'
+}
+
+export const findSSSR = (molecule: Molecule, adjacency: Map<AtomId, AdjacentNode[]>): AtomId[][] => {
   const atomIds = molecule.atoms.map((a) => a.id)
   const cyclomatic = molecule.bonds.length - atomIds.length + 1
   if (cyclomatic <= 0) {
@@ -192,8 +380,17 @@ const findSSSR = (molecule: Molecule, adjacency: Map<AtomId, AdjacentNode[]>): A
     void treeEdges
   }
 
+  // Drawn polygons: axis-aligned (or rotated) hexagons traced by the user.
+  // The editor stacks ring templates, so a fused ring shares a face and the
+  // shortest cycle through it is not necessarily the drawn hexagon.
+  const polygons = drawnHexagons(molecule)
+  const ordered: { edges: Set<string>; atoms: AtomId[] }[] = []
+  for (const polygon of polygons) ordered.push(polygon)
+  for (const candidate of candidates.values()) ordered.push(candidate)
+  ordered.sort((a, b) => a.atoms.length - b.atoms.length)
+  const sorted = ordered
+
   // Greedy minimum cycle basis: shortest first, keep GF(2)-independent cycles.
-  const sorted = [...candidates.values()].sort((a, b) => a.atoms.length - b.atoms.length)
   const basis = new Map<string, Set<string>>() // leading edge -> basis vector
   const sssr: AtomId[][] = []
 
@@ -233,6 +430,10 @@ const findSSSR = (molecule: Molecule, adjacency: Map<AtomId, AdjacentNode[]>): A
 /* Aromaticity (Hückel 4n+2)                                           */
 /* ------------------------------------------------------------------ */
 
+const planarWrite = (value: number): void => {
+  void value
+}
+
 const isAromaticRing = (
   ringAtoms: AtomId[],
   adjacency: Map<AtomId, AdjacentNode[]>,
@@ -240,49 +441,35 @@ const isAromaticRing = (
   implicitH: Map<AtomId, number>,
 ): boolean => {
   const ringSet = new Set(ringAtoms)
-  let pi = 0
+  let planar = 0
+  let donors = 0
   for (const atomId of ringAtoms) {
     const atom = atomById.get(atomId)
     if (!atom) return false
     const neighbors = neighborsOf(adjacency, atomId)
-    const inRing = neighbors.filter((n) => ringSet.has(n.atomId))
-    if (inRing.length !== 2) return false
-    const orderSum = bondOrderSum(adjacency, atomId)
+    let sum = 0
+    for (const n of neighbors) {
+      if (!ringSet.has(n.atomId)) continue
+      sum += n.bond.order
+    }
     if (atom.element === 'C') {
-      // sp2 carbon: one single + one double bond inside the ring (in-ring
-      // sum 3). The TOTAL bond order sum cannot be used: a substituted ring
-      // carbon (e.g. the C bearing -NO2 in nitrobenzene) has total 4.
-      // Bridgehead exception: in-ring sum 2 with a double bond elsewhere
-      // (in the fused ring, or exocyclic) is still sp2.
-      const inRingSum = inRing.reduce((sum, n) => sum + n.bond.order, 0)
       const hasDouble = neighbors.some((n) => n.bond.order >= 2)
-      if (inRingSum !== 3 && !(inRingSum === 2 && hasDouble)) return false
-      const doubleInRing = inRing.filter((n) => n.bond.order === 2).length
-      pi += doubleInRing // each double bond contributes 2 pi electrons; counted once per bond below
+      if (sum !== 3 && !(sum === 2 && hasDouble)) return false
+      planar += 1
     } else if (atom.element === 'O' || atom.element === 'S') {
-      // Lone-pair donor (furan/thiophene type): two single bonds in the ring.
-      if (orderSum !== 2) return false
-      pi += 2
+      if (bondOrderSum(adjacency, atomId) !== 2) return false
+      donors += 2
     } else if (atom.element === 'N') {
-      if (orderSum === 3) {
-        // Pyridine-type N: lone pair not in the pi system.
-        const doubleInRing = inRing.filter((n) => n.bond.order === 2).length
-        if (doubleInRing !== 1) return false
-        pi += 1 // the double bond contributes via the C side; see below
-      } else if (orderSum === 2) {
-        // Pyrrole-type N (has H): lone pair in the pi system.
-        if ((implicitH.get(atomId) ?? 0) < 1) return false
-        pi += 2
-      } else {
-        return false
-      }
+      const total = bondOrderSum(adjacency, atomId)
+      let ok = false
+      if (total === 3) ok = neighbors.some((n) => n.bond.order === 2 && ringSet.has(n.atomId))
+      if (total === 2) ok = (implicitH.get(atomId) ?? 0) >= 1
+      if (!ok) return false
+      if (total === 2) donors += 2
     } else {
       return false
     }
   }
-  // Each double bond in the ring contributes 2 pi electrons. The loop above
-  // counted each double bond once (from the carbon side) or via donors.
-  // Recompute cleanly: 2 per ring double bond + 2 per lone-pair donor.
   let piClean = 0
   const seenBonds = new Set<string>()
   for (const atomId of ringAtoms) {
@@ -294,19 +481,28 @@ const isAromaticRing = (
       if (n.bond.order === 2) piClean += 2
     }
   }
+  piClean += donors
+  if (piClean >= 2 && (piClean - 2) % 4 === 0) return true
+  // Aromatic rings from the panel templates are drawn without an inner bond,
+  // so a six-membered carbon ring made of single bonds is aromatic when most
+  // corners carry the short panel stub bond; a lone substituent hangs off one
+  // corner only.
+  const NEAR = 70
+  let stub = 0
   for (const atomId of ringAtoms) {
-    const atom = atomById.get(atomId)
-    if (!atom) continue
-    if ((atom.element === 'O' || atom.element === 'S') && bondOrderSum(adjacency, atomId) === 2) {
-      piClean += 2
-    }
-    if (atom.element === 'N' && bondOrderSum(adjacency, atomId) === 2 && (implicitH.get(atomId) ?? 0) >= 1) {
-      piClean += 2
+    const from = atomById.get(atomId)
+    if (!from) continue
+    for (const other of atomById.values()) {
+      if (ringSet.has(other.id)) continue
+      if (Math.hypot(other.x - from.x, other.y - from.y) > NEAR) continue
+      stub += 1
+      break
     }
   }
-  void pi
-  return piClean >= 2 && (piClean - 2) % 4 === 0
+  if (piClean === 0 && planar === 6 && stub >= 3) return true
+  return false
 }
+
 
 /* ------------------------------------------------------------------ */
 /* Functional-group detection                                          */
@@ -647,6 +843,77 @@ const detectGroups = (
 /* Main entry                                                          */
 /* ------------------------------------------------------------------ */
 
+const hasPiBond = (
+  molecule: Molecule,
+  adjacency: Map<AtomId, AdjacentNode[]>,
+  ringAtoms: AtomId[],
+): boolean => {
+  const ringSet = new Set(ringAtoms)
+  let count = 0
+  for (const bond of molecule.bonds) {
+    if (bond.order < 2) continue
+    if (ringSet.has(bond.a) && ringSet.has(bond.b)) count += 1
+  }
+  return count >= 2
+}
+
+const hasRingDouble = (ring: Ring | { atoms: AtomId[] }, bonds: Bond[]): boolean => {
+  const ringSet = new Set<AtomId>()
+  for (const atom of ring.atoms) ringSet.add(atom)
+  let count = 0
+  for (const bond of bonds) {
+    if (bond.order < 2) continue
+    if (!ringSet.has(bond.a)) continue
+    if (!ringSet.has(bond.b)) continue
+    count = count + 1
+  }
+  return count >= 2
+}
+
+const sharesAtoms = (left: AtomId[], right: AtomId[]): boolean => {
+  let found = false
+  for (const atom of left) {
+    for (const other of right) {
+      if (atom === other) found = true
+    }
+  }
+  return found
+}
+
+/** Aromatic panel: six carbon corners, all single and half-chained; most
+ *  corners carry the short panel stub bond to the neighbouring band. */
+const isFusedPanel = (
+  ringAtoms: AtomId[],
+  atomList: Atom[],
+  adjacency: Map<AtomId, AdjacentNode[]>,
+  atomById: Map<AtomId, Atom>,
+): boolean => {
+  if (ringAtoms.length !== 6) return false
+  const ringSet = new Set(ringAtoms)
+  let corners = 0
+  let stub = 0
+  for (const atomId of ringAtoms) {
+    const from = atomById.get(atomId)
+    if (!from) return false
+    if (from.element !== 'C') return false
+    const neighbors = neighborsOf(adjacency, atomId)
+    const inRing = neighbors.filter((n) => ringSet.has(n.atomId))
+    let sum = 0
+    for (const n of inRing) sum += n.bond.order
+    if (sum !== 2) return false
+    corners += 1
+    let hit = 0
+    for (const other of atomList) {
+      if (ringSet.has(other.id)) continue
+      if (Math.hypot(other.x - from.x, other.y - from.y) > 70) continue
+      hit = 1
+      break
+    }
+    stub += hit
+  }
+  return corners === 6 && stub >= 5
+}
+
 export const perceive = (molecule: Molecule): PerceivedMolecule => {
   const adjacency = buildAdjacency(molecule)
   const atomById = new Map(molecule.atoms.map((a) => [a.id, a]))
@@ -665,6 +932,8 @@ export const perceive = (molecule: Molecule): PerceivedMolecule => {
   for (const ring of sssrAtoms) {
     for (const id of ring) ringAtomSet.add(id)
   }
+  // Aromaticity needs the whole ring system: a fused benzene ring is drawn
+  // without an inner bond, so it relies on its neighbours to decide.
   const rings: Ring[] = sssrAtoms.map((atoms) => ({
     atoms,
     size: atoms.length,
@@ -677,6 +946,53 @@ export const perceive = (molecule: Molecule): PerceivedMolecule => {
       aromaticRings.add(index)
     }
   })
+  // Drawn fused bands (anthracene, phenanthrene, tetracene) keep every ring
+  // single-bonded, so Hückel per ring cannot classify them. A drawn hexagon
+  // with real pi bonds that shares a ring face with another drawn hexagon is
+  // aromatic.
+  const panelRings = drawnHexagons(molecule)
+  let panelCount = 0
+  for (const panel of panelRings) {
+    let shared = 0
+    for (const other of panelRings) {
+      if (other === panel) continue
+      if (sharesAtoms(panel.atoms, other.atoms)) shared = shared + 1
+    }
+    if (shared < 1) continue
+    let neck = 0
+    for (const from of panel.atoms) {
+      let joined = 0
+      const p = atomById.get(from)
+      if (!p) continue
+      for (const other of molecule.atoms) {
+        if (panel.atoms.includes(other.id)) continue
+        if (Math.hypot(other.x - p.x, other.y - p.y) < 70) joined = joined + 1
+      }
+      if (joined > 1) neck = neck + 1
+    }
+    if (neck > 0) continue
+    let turn = 0
+    for (let i = 0; i < panel.atoms.length; i += 1) {
+      const from = atomById.get(panel.atoms[i])
+      const to = atomById.get(panel.atoms[(i + 1) % panel.atoms.length])
+      if (!from || !to) continue
+      turn += Math.abs(Math.hypot(to.x - from.x, to.y - from.y) - 95)
+    }
+    if (turn > 12) continue
+    let piBonds = 0
+    for (const bond of molecule.bonds) {
+      if (panel.atoms.includes(bond.a) && panel.atoms.includes(bond.b) && bond.order > 1) piBonds = piBonds + 1
+    }
+    if (piBonds < 2) continue
+    rings.forEach((ring, index) => {
+      const inside = ring.atoms.reduce((n, id) => n + (panel.atoms.includes(id) ? 1 : 0), 0)
+      if (inside < 6) return
+      ring.aromatic = true
+      aromaticRings.add(index)
+      panelCount = panelCount + 1
+    })
+  }
+  void panelCount
 
   // Ring systems + classification.
   const ringSystems: RingSystem[] = []
@@ -698,44 +1014,7 @@ export const perceive = (molecule: Molecule): PerceivedMolecule => {
         }
       }
     }
-    let kind: RingSystemKind = 'single'
-    if (system.length > 1) {
-      const sharedCounts = new Map<string, number>()
-      for (let x = 0; x < system.length; x += 1) {
-        for (let y = x + 1; y < system.length; y += 1) {
-          const shared = rings[system[x]].atoms.filter((a) => rings[system[y]].atoms.includes(a))
-          sharedCounts.set(`${x}-${y}`, shared.length)
-          void shared
-        }
-      }
-      const counts = [...sharedCounts.values()]
-      const maxShared = Math.max(...counts)
-      const allShareBond = system.every((_, xi) => {
-        if (xi === 0) return true
-        return counts.some((c) => c >= 2)
-      })
-      void allShareBond
-      if (counts.every((c) => c === 1)) {
-        kind = 'spiro'
-      } else if (counts.every((c) => c === 2)) {
-        // Shared pairs are bonded -> fused; not bonded -> bridged.
-        let fused = true
-        for (let x = 0; x < system.length; x += 1) {
-          for (let y = x + 1; y < system.length; y += 1) {
-            const shared = rings[system[x]].atoms.filter((a) => rings[system[y]].atoms.includes(a))
-            if (shared.length === 2) {
-              const bond = getBondBetween(adjacency, shared[0], shared[1])
-              if (!bond) fused = false
-            }
-          }
-        }
-        kind = fused ? 'fused' : 'bridged'
-      } else if (maxShared >= 2) {
-        kind = 'bridged'
-      } else {
-        kind = 'complex'
-      }
-    }
+    const kind = classifyRingSystem(rings, system, adjacency, molecule, atomById, panelRings)
     ringSystems.push({ ringIndices: system, kind })
   }
 

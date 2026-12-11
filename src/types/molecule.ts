@@ -70,6 +70,7 @@ export type MoleculeType =
   | 'haloalkane'
   | 'nitro'
   | 'sulfonic-acid'
+  | 'quinone'
   | 'cycloalkane'
   | 'cycloalkene'
   | 'arene'
