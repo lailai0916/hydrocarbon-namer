@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AnalysisRequest } from './analysis.worker';
-import { analyzeMolecule } from './analysisEngine';
+import { analyzeBasics, analyzeMolecule } from './analysisEngine';
 
-vi.mock('./analysisEngine', () => ({ analyzeMolecule: vi.fn() }));
+vi.mock('./analysisEngine', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./analysisEngine')>(),
+  analyzeMolecule: vi.fn(),
+}));
 
 async function startWorker() {
   vi.resetModules();
   const scope = {
     postMessage: vi.fn(),
-    onmessage: undefined as
-      ((event: { data: AnalysisRequest }) => void) | undefined,
+    onmessage: undefined as ((event: {data: AnalysisRequest}) => void) | undefined,
   };
   vi.stubGlobal('self', scope);
   await import('./analysis.worker');
@@ -23,34 +25,29 @@ afterEach(() => {
 
 describe('naming worker', () => {
   const data: AnalysisRequest = {
-    molecule: { atoms: [], bonds: [] },
+    molecule: { atoms: [{ id: 'a', element: 'C', x: 0, y: 0 }], bonds: [] },
     language: 'zh',
   };
 
-  it('returns a normal analysis to the editor', async () => {
+  it('publishes the formula and counts before calling the naming engine', async () => {
     const scope = await startWorker();
-    const result = {
-      status: 'empty' as const,
-      statusText: '空白',
-      formula: '-',
-      name: '-',
-      type: '-',
-      details: [],
-      namingAnalysis: [],
-      ruleTrace: [],
-    };
-    vi.mocked(analyzeMolecule).mockReturnValueOnce(result);
+    const basics = analyzeBasics(data.molecule, data.language);
+    const result = { ...basics, name: '甲烷' };
+    vi.mocked(analyzeMolecule).mockImplementationOnce(() => {
+      expect(scope.postMessage).toHaveBeenCalledExactlyOnceWith({ stage: 'basics', analysis: basics });
+      return result;
+    });
     scope.onmessage?.({ data });
-    expect(analyzeMolecule).toHaveBeenCalledWith(data.molecule, data.language);
-    expect(scope.postMessage).toHaveBeenCalledWith(result);
+    expect(scope.postMessage).toHaveBeenNthCalledWith(2, { stage: 'complete', analysis: result });
   });
 
-  it('reports an analysis failure without throwing into the editor', async () => {
+  it('keeps basic analysis available when naming throws', async () => {
     const scope = await startWorker();
-    vi.mocked(analyzeMolecule).mockImplementationOnce(() => {
-      throw new Error('Unable to analyze');
-    });
+    vi.mocked(analyzeMolecule).mockImplementationOnce(() => { throw new Error('Unable to name'); });
     expect(() => scope.onmessage?.({ data })).not.toThrow();
-    expect(scope.postMessage).toHaveBeenCalledWith(null);
+    expect(scope.postMessage).toHaveBeenNthCalledWith(2, {
+      stage: 'complete',
+      analysis: expect.objectContaining({ status: 'unsupported', formula: 'CH4', atomCount: 1, bondCount: 0, ringCount: 0 }),
+    });
   });
 });

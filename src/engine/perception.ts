@@ -1,3 +1,4 @@
+import { STANDARD_VALENCE } from './basicGraph'
 import type { Atom, AtomId, Element, Molecule } from '../types/molecule'
 import { buildAdjacency, getBondBetween, type AdjacentNode } from '../utils/graphUtils'
 import { FUNCTIONAL_GROUPS, type GroupKind } from '../model/functionalGroups'
@@ -74,17 +75,6 @@ export interface PerceivedMolecule {
   /** Atoms claimed by the nitro pattern (N and its O-), for formula/validation. */
   nitroAtoms: Set<AtomId>
   sulfonicSulfur: Set<AtomId>
-}
-
-const STANDARD_VALENCE: Record<Element, number> = {
-  C: 4,
-  N: 3,
-  O: 2,
-  S: 2,
-  F: 1,
-  Cl: 1,
-  Br: 1,
-  I: 1,
 }
 
 const bondOrderSum = (adjacency: Map<AtomId, AdjacentNode[]>, atomId: AtomId): number => {

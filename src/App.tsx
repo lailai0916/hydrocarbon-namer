@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExampleGallery } from './components/ExampleGallery';
 import { InfoPanel } from './components/InfoPanel';
 import { MoleculeCanvas } from './components/MoleculeCanvas';
@@ -15,7 +15,8 @@ import {
 } from './model/moleculeModel';
 import type { ExampleMolecule } from './model/examples';
 import type { MoleculeTemplate } from './model/templates';
-import type { AtomId, BondOrder, Element, ToolMode } from './types/molecule';
+import { templateAttachmentAim } from './model/templatePlacement';
+import type { AtomId, BondOrder, Element, Molecule, ToolMode } from './types/molecule';
 import { useHistory } from './hooks/useHistory';
 import { useMoleculeAnalysis } from './hooks/useMoleculeAnalysis';
 import { createTranslator, I18nContext, useI18n, type Language } from './i18n';
@@ -137,6 +138,10 @@ function AppContent({
   const { t } = useI18n();
   const history = useHistory(createEmptyMolecule());
   const molecule = history.present;
+  const layoutJob = useRef<(() => void) | null>(null);
+  const [layoutPending, setLayoutPending] = useState(false);
+  const [layoutNotice, setLayoutNotice] = useState('');
+  useEffect(() => () => layoutJob.current?.(), []);
 
   const [activeTool, setActiveTool] = useState<ToolMode>('select');
   const [activeTemplate, setActiveTemplate] = useState<MoleculeTemplate | null>(
@@ -229,8 +234,9 @@ function AppContent({
     if (activeTemplate) {
       const atom = molecule.atoms.find((a) => a.id === atomId);
       if (atom) {
+        const { x, y } = templateAttachmentAim(atom);
         history.commit((current) =>
-          stampTemplate(current, activeTemplate, atom.x + 56, atom.y, atomId)
+          stampTemplate(current, activeTemplate, x, y, atomId)
         );
         setActiveExampleId(null);
       }
@@ -376,6 +382,50 @@ function AppContent({
     setActiveExampleId(null);
   };
 
+  const handleTidy = () => {
+    if (layoutJob.current || molecule.atoms.length < 2) return;
+    const snapshot = molecule;
+    setLayoutNotice('');
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('./model/tidy.worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      setLayoutNotice(t('layout.unavailable'));
+      return;
+    }
+    setLayoutPending(true);
+    const stop = () => {
+      window.clearTimeout(timeout);
+      worker.terminate();
+      layoutJob.current = null;
+    };
+    const finish = (result?: Molecule) => {
+      stop();
+      setLayoutPending(false);
+      if (!result) {
+        setLayoutNotice(t('layout.unavailable'));
+        return;
+      }
+      // Don't overwrite any edits made after the worker received its snapshot.
+      history.commit((current) => current === snapshot
+        ? { ...snapshot, atoms: result.atoms }
+        : current);
+    };
+    const timeout = window.setTimeout(() => finish(), 8_000);
+    layoutJob.current = stop;
+    worker.onmessage = ({ data }: MessageEvent<{ molecule?: Molecule }>) => finish(data.molecule);
+    worker.onerror = (event) => {
+      event.preventDefault();
+      finish();
+    };
+    worker.onmessageerror = () => finish();
+    try {
+      worker.postMessage(snapshot);
+    } catch {
+      finish();
+    }
+  };
+
   const handleLoadExample = (example: ExampleMolecule) => {
     history.commit(() => example.build());
     setActiveExampleId(example.id);
@@ -390,7 +440,7 @@ function AppContent({
       const target = event.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
+        target.closest('input, textarea, select, dialog, [contenteditable]')
       )
         return;
 
@@ -441,22 +491,22 @@ function AppContent({
   }, [validSelectedAtomId, validSelectedBondId, clearSelection]);
 
   return (
-    <div className="min-h-screen bg-zinc-50 px-4 py-5 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100 sm:px-6 sm:py-6">
-      <div className="mx-auto flex w-full max-w-[1450px] flex-col gap-4">
-        <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white px-5 py-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h1 className="text-lg font-semibold">{t('app.title')}</h1>
-            <p className="mt-1 max-w-3xl text-sm text-zinc-500 dark:text-zinc-400">
-              {t('app.description')}
-            </p>
+    <div className="editor-screen bg-zinc-50 p-2 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100 sm:p-4">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1550px] flex-col gap-2.5">
+        <header className="flex min-w-0 shrink-0 items-center justify-between gap-2 px-0.5 sm:px-1.5">
+          <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight sm:text-lg" title={t('app.title')}>
+            {t('app.title')}
+          </h1>
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <ExampleGallery onLoad={handleLoadExample} activeExampleId={activeExampleId} />
+            <PreferenceControls
+              language={language}
+              onLanguageChange={onLanguageChange}
+              theme={theme}
+              onThemeToggle={onThemeToggle}
+            />
           </div>
-          <PreferenceControls
-            language={language}
-            onLanguageChange={onLanguageChange}
-            theme={theme}
-            onThemeToggle={onThemeToggle}
-          />
-        </div>
+        </header>
 
         <Toolbar
           activeTool={activeTool}
@@ -466,38 +516,45 @@ function AppContent({
           onUndo={history.undo}
           onRedo={history.redo}
           onClear={handleClear}
+          onTidy={handleTidy}
+          canTidy={!layoutPending && molecule.atoms.length >= 2}
+          canClear={molecule.atoms.length > 0}
           canUndo={history.canUndo}
           canRedo={history.canRedo}
         />
 
-        <main className="grid min-h-[680px] grid-cols-1 gap-4 xl:grid-cols-[1fr_340px]">
-          <MoleculeCanvas
-            molecule={molecule}
-            activeTool={activeTool}
-            activeTemplate={activeTemplate}
-            selectedAtomId={validSelectedAtomId}
-            selectedBondId={validSelectedBondId}
-            pendingBondStartId={validPendingBondStartId}
-            onCanvasClick={handleCanvasClick}
-            onAtomClick={handleAtomClick}
-            onBondClick={handleBondClick}
-            onAtomDragStart={handleAtomDragStart}
-            onAtomDrag={handleAtomDrag}
-            onAtomDragEnd={handleAtomDragEnd}
-          />
+        {layoutNotice ? (
+          <p role="status" className="m-0 px-2 text-xs text-amber-700 dark:text-amber-300">{layoutNotice}</p>
+        ) : null}
 
-          <InfoPanel
-            analysis={analysis}
-            pending={analysisPending}
-            atomCount={molecule.atoms.length}
-            bondCount={molecule.bonds.length}
-          />
+        <main className="editor-workspace grid min-h-0 min-w-0 flex-1 gap-2.5">
+          <div className="min-h-0 min-w-0 overflow-hidden rounded-2xl">
+            <MoleculeCanvas
+              molecule={molecule}
+              aromaticRings={analysis.aromaticRings}
+              activeTool={activeTool}
+              activeTemplate={activeTemplate}
+              selectedAtomId={validSelectedAtomId}
+              selectedBondId={validSelectedBondId}
+              pendingBondStartId={validPendingBondStartId}
+              onCanvasClick={handleCanvasClick}
+              onAtomClick={handleAtomClick}
+              onBondClick={handleBondClick}
+              onAtomDragStart={handleAtomDragStart}
+              onAtomDrag={handleAtomDrag}
+              onAtomDragEnd={handleAtomDragEnd}
+            />
+          </div>
+
+          <div className="min-h-0 min-w-0 overflow-hidden rounded-2xl">
+            <InfoPanel
+              analysis={analysis}
+              pending={analysisPending}
+              atomCount={molecule.atoms.length}
+              bondCount={molecule.bonds.length}
+            />
+          </div>
         </main>
-
-        <ExampleGallery
-          onLoad={handleLoadExample}
-          activeExampleId={activeExampleId}
-        />
       </div>
     </div>
   );

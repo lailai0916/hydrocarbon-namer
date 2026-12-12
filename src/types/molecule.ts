@@ -74,6 +74,7 @@ export type MoleculeType =
   | 'cycloalkene'
   | 'arene'
   | 'heterocycle'
+  | 'phane'
   | 'fused'
   | 'spiro'
   | 'bridged'

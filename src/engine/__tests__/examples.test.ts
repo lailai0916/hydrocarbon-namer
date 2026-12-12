@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXAMPLES } from '../../model/examples';
+import { analyzeMolecule } from '../analysisEngine';
 import { nameMolecule } from '../namingEngine';
 
 /**
@@ -8,9 +9,9 @@ import { nameMolecule } from '../namingEngine';
  * with the test suite, so a drift here means a broken example).
  */
 describe('example gallery', () => {
-  it('has 14 validation molecules and 13 edge cases', () => {
+  it('has 14 validation molecules and 15 edge cases', () => {
     expect(EXAMPLES.filter((e) => e.group === 'validation')).toHaveLength(14);
-    expect(EXAMPLES.filter((e) => e.group === 'edge')).toHaveLength(13);
+    expect(EXAMPLES.filter((e) => e.group === 'edge')).toHaveLength(15);
   });
 
   for (const example of EXAMPLES) {
@@ -30,6 +31,9 @@ describe('example gallery', () => {
         // The E/Z-vs-cis/trans card is named by its (E) form.
         expect(zh.name).toBe('(2E)-2-氯-2-丁烯');
         expect(en.name).toBe('(2E)-2-chlorobut-2-ene');
+      } else if (example.id === 'e-12-cycloparaphenylene' || example.id === 'e-mixed-cyclophane') {
+        const result = analyzeMolecule(molecule);
+        expect(result).toMatchObject({ formula: example.formula, parentKind: 'phane', name: en.name });
       } else {
         expect(zh.name).toBe(example.zh);
         expect(en.name).toBe(example.en);

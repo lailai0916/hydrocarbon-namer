@@ -7,11 +7,8 @@ import type {
   Element,
   Molecule,
 } from '../types/molecule';
-import {
-  STAMP_BOND,
-  templateAtomPositions,
-  type MoleculeTemplate,
-} from './templates';
+import { templatePlacement } from './templatePlacement';
+import type { MoleculeTemplate } from './templates';
 
 const createId = (prefix: string): string => {
   if (
@@ -192,27 +189,7 @@ export const stampTemplate = (
   const target = attachTo
     ? molecule.atoms.find((a) => a.id === attachTo)
     : undefined;
-  let anchorPos = { x, y };
-  if (target) {
-    const dx = x - target.x;
-    const dy = y - target.y;
-    const len = Math.hypot(dx, dy);
-    const ux = len > 1 ? dx / len : 1;
-    const uy = len > 1 ? dy / len : 0;
-    anchorPos = {
-      x: target.x + ux * STAMP_BOND,
-      y: target.y + uy * STAMP_BOND,
-    };
-  }
-  // Ring templates are positioned by their centre; the anchor vertex is
-  // offset from the centre by the anchor atom's own offset.
-  const origin = template.ring
-    ? {
-        x: anchorPos.x - template.atoms[template.anchor].dx,
-        y: anchorPos.y - template.atoms[template.anchor].dy,
-      }
-    : anchorPos;
-  const positions = templateAtomPositions(template, origin.x, origin.y);
+  const positions = templatePlacement(template, { x, y }, target);
   const ids = positions.map(() => createId('a'));
   const atoms: Atom[] = positions.map((p, i) => ({
     id: ids[i],

@@ -14,6 +14,9 @@ interface ToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onClear: () => void;
+  onTidy: () => void;
+  canTidy: boolean;
+  canClear: boolean;
   canUndo: boolean;
   canRedo: boolean;
 }
@@ -45,15 +48,25 @@ const BOND_BUTTONS: ToolButtonConfig[] = [
   { tool: 'delete', label: 'tool.delete', short: '⌫' },
 ];
 
-const baseButtonClass =
-  'inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-sm font-medium transition';
-const activeButtonClass =
-  'border-slate-900 bg-slate-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950';
-const idleButtonClass =
-  'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:bg-zinc-800';
+const buttonClass =
+  'relative inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-md px-2 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-500 disabled:opacity-35 dark:text-zinc-200 dark:hover:bg-zinc-800';
+const selectClass =
+  'h-8 min-w-0 max-w-full rounded-md border border-zinc-200 bg-white px-1.5 text-xs font-medium text-zinc-700 focus-visible:outline-2 focus-visible:outline-blue-500 sm:px-2 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200';
+const activeClass =
+  '!bg-slate-900 !text-white dark:!bg-zinc-100 dark:!text-zinc-950';
+const dividerClass =
+  'hidden h-5 w-px shrink-0 bg-zinc-200 sm:block dark:bg-zinc-700';
 
-const groupLabelClass =
-  'w-14 shrink-0 text-xs font-semibold text-zinc-500 dark:text-zinc-400';
+const icons: Partial<Record<ToolMode, string>> = {
+  select: '↖',
+  'bond-1': '−',
+  'bond-2': '=',
+  'bond-3': '≡',
+};
+const primaryButtons = BOND_BUTTONS.filter((button) => button.tool in icons);
+const secondaryButtons = BOND_BUTTONS.filter(
+  (button) => !(button.tool in icons)
+);
 
 export function Toolbar({
   activeTool,
@@ -63,100 +76,149 @@ export function Toolbar({
   onUndo,
   onRedo,
   onClear,
+  onTidy,
+  canTidy,
+  canClear,
   canUndo,
   canRedo,
 }: ToolbarProps) {
   const { t } = useI18n();
+  const secondary = !activeTemplate
+    ? secondaryButtons.find((button) => button.tool === activeTool)
+    : undefined;
 
-  const renderToolButton = (button: ToolButtonConfig) => {
-    const active = button.tool === activeTool && !activeTemplate;
-    return (
-      <button
-        key={button.tool}
-        type="button"
-        className={`${baseButtonClass} ${active ? activeButtonClass : idleButtonClass}`}
-        onClick={() => {
-          onTemplateChange(null);
-          onToolChange(button.tool);
-        }}
-        title={t(button.label)}
-      >
-        <span>{t(button.label)}</span>
-        <span
-          className={`rounded px-1 py-0.5 text-[11px] ${active ? 'bg-white/20 text-white dark:bg-black/10 dark:text-zinc-950' : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'}`}
-        >
-          {button.short}
-        </span>
-      </button>
-    );
-  };
-
-  const renderTemplateButton = (template: MoleculeTemplate) => {
-    const active = activeTemplate?.id === template.id;
-    return (
-      <button
-        key={template.id}
-        type="button"
-        className={`${baseButtonClass} ${active ? activeButtonClass : idleButtonClass}`}
-        onClick={() => onTemplateChange(active ? null : template)}
-        title={t(template.labelKey as TranslationKey)}
-      >
-        {t(template.labelKey as TranslationKey)}
-      </button>
-    );
-  };
+  const renderTemplateSelect = (
+    label: TranslationKey,
+    templates: readonly MoleculeTemplate[]
+  ) => (
+    <select
+      className={selectClass}
+      aria-label={t(label)}
+      value={
+        templates.find((template) => template.id === activeTemplate?.id)?.id ??
+        ''
+      }
+      onChange={(event) =>
+        onTemplateChange(
+          templates.find((template) => template.id === event.target.value) ??
+            null
+        )
+      }
+    >
+      <option value="">{t(label)}</option>
+      {templates.map((template) => (
+        <option key={template.id} value={template.id}>
+          {t(template.labelKey as TranslationKey)}
+        </option>
+      ))}
+    </select>
+  );
 
   return (
-    <header className="rounded-2xl border border-zinc-200 bg-white/90 px-4 py-3 shadow-sm backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/90">
-      <div className="flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={groupLabelClass}>{t('tool.atoms')}</span>
-          {ATOM_BUTTONS.map(renderToolButton)}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={groupLabelClass}>{t('tool.groups')}</span>
-          {FUNCTIONAL_GROUP_TEMPLATES.map(renderTemplateButton)}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={groupLabelClass}>{t('tool.rings')}</span>
-          {RING_TEMPLATES.map(renderTemplateButton)}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={groupLabelClass}>{t('tool.bonds')}</span>
-          {BOND_BUTTONS.map(renderToolButton)}
-
-          <div className="mx-1 h-7 w-px bg-zinc-200 dark:bg-zinc-700" />
-
-          <button
-            type="button"
-            className={`${baseButtonClass} ${canUndo ? idleButtonClass : 'cursor-not-allowed border-zinc-100 bg-zinc-50 text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-600'}`}
-            onClick={onUndo}
-            disabled={!canUndo}
-          >
-            {t('action.undo')}
-          </button>
-
-          <button
-            type="button"
-            className={`${baseButtonClass} ${canRedo ? idleButtonClass : 'cursor-not-allowed border-zinc-100 bg-zinc-50 text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-600'}`}
-            onClick={onRedo}
-            disabled={!canRedo}
-          >
-            {t('action.redo')}
-          </button>
-
-          <button
-            type="button"
-            className={`${baseButtonClass} border-red-200 bg-red-50 text-red-700 hover:border-red-300 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950`}
-            onClick={onClear}
-          >
-            {t('action.clear')}
-          </button>
-        </div>
+    <div
+      className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-sm sm:gap-2 sm:px-2.5 dark:border-zinc-800 dark:bg-zinc-900"
+      data-editor-toolbar
+    >
+      <div className="flex items-center gap-0.5">
+        {primaryButtons.map((button) => {
+          const active = button.tool === activeTool && !activeTemplate;
+          return (
+            <button
+              key={button.tool}
+              type="button"
+              className={`${buttonClass} min-w-7 px-1.5 text-base sm:min-w-8 ${active ? activeClass : ''}`}
+              onClick={() => onToolChange(button.tool)}
+              aria-label={t(button.label)}
+              aria-pressed={active}
+              title={`${t(button.label)} (${button.short})`}
+            >
+              <span aria-hidden="true">{icons[button.tool]}</span>
+            </button>
+          );
+        })}
       </div>
-    </header>
+
+      <span className={dividerClass} aria-hidden="true" />
+
+      <div className="editor-tool-choices order-last grid w-full grid-cols-4 items-center gap-1 sm:order-none sm:flex sm:w-auto sm:min-w-0 sm:flex-wrap">
+        <select
+          className={selectClass}
+          aria-label={t('tool.atoms')}
+          value={
+            !activeTemplate &&
+            ATOM_BUTTONS.some((button) => button.tool === activeTool)
+              ? activeTool
+              : ''
+          }
+          onChange={(event) => {
+            const button = ATOM_BUTTONS.find(
+              (item) => item.tool === event.target.value
+            );
+            if (button) onToolChange(button.tool);
+            else onToolChange('select');
+          }}
+        >
+          <option value="">{t('tool.atoms')}</option>
+          {ATOM_BUTTONS.map((button) => (
+            <option key={button.tool} value={button.tool}>
+              {button.short}
+            </option>
+          ))}
+        </select>
+        {renderTemplateSelect('tool.groups', FUNCTIONAL_GROUP_TEMPLATES)}
+        {renderTemplateSelect('tool.rings', RING_TEMPLATES)}
+        <select
+          className={selectClass}
+          aria-label={t('tool.more')}
+          value={secondary?.tool ?? ''}
+          onChange={(event) => {
+            const button = secondaryButtons.find(
+              (item) => item.tool === event.target.value
+            );
+            onToolChange(button?.tool ?? 'select');
+          }}
+        >
+          <option value="">{t('tool.more')}</option>
+          {secondaryButtons.map((button) => (
+            <option key={button.tool} value={button.tool}>
+              {t(button.label)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="ml-auto flex items-center gap-0.5">
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={onTidy}
+          disabled={!canTidy}
+        >
+          <span aria-hidden="true" className="hidden sm:inline">
+            ◇
+          </span>
+          {t('action.tidy')}
+        </button>
+        {(
+          [
+            ['action.undo', '↶', onUndo, !canUndo],
+            ['action.redo', '↷', onRedo, !canRedo],
+            ['action.clear', '×', onClear, !canClear],
+          ] as const
+        ).map(([key, icon, action, disabled]) => (
+          <button
+            key={key}
+            type="button"
+            className={`${buttonClass} min-w-7 px-1.5 text-base sm:min-w-8`}
+            onClick={action}
+            disabled={disabled}
+            aria-label={t(key)}
+            title={t(key)}
+          >
+            <span aria-hidden="true">{icon}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

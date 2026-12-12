@@ -9,7 +9,8 @@ import {
   type RadicalResult,
   type SubstituentToken,
 } from './namingUtils'
-import { perceive } from './perception'
+import { perceive, type PerceivedMolecule } from './perception'
+import { namePhane } from './phaneNamer'
 import { createSubstituentNamer } from './substituents'
 import { nameChainParent, principalGroupOf } from './chainNamer'
 import { nameRingParent } from './ringNamer'
@@ -357,7 +358,7 @@ const nameAnhydride = (
  * special cases -> ring-vs-chain parent selection -> numbering -> assembly.
  * Pure acyclic hydrocarbons delegate to `nameHydrocarbon` (compatibility path).
  */
-export const nameMolecule = (molecule: Molecule, language: Language = 'en'): NamingResult => {
+export const nameMolecule = (molecule: Molecule, language: Language = 'en', precomputed?: PerceivedMolecule): NamingResult => {
   const text =
     language === 'en'
       ? {
@@ -372,7 +373,18 @@ export const nameMolecule = (molecule: Molecule, language: Language = 'en'): Nam
     return { supported: false, name: '-', type: '-', analysis: [], reason: text.drawFirst }
   }
 
-  const perceived = perceive(molecule)
+  const phane = namePhane(molecule)
+  if (phane) {
+    const note = phane.preferred
+      ? (language === 'zh' ? '环蕃母体与连接位次（IUPAC P-26、P-52）' : 'Phane parent and attachment locants (IUPAC P-26, P-52)')
+      : (language === 'zh' ? '按连接位次构造的描述性环蕃名；非优选 IUPAC 名。' : 'Descriptive phane name based on attachment locants; not a preferred IUPAC name.')
+    return {
+      supported: true, name: phane.name, type: 'phane', parentKind: 'phane', retainedName: phane.commonName,
+      analysis: [note], ruleTrace: [note],
+    }
+  }
+
+  const perceived = precomputed ?? perceive(molecule)
   const classify = createSubstituentNamer(perceived, language)
   const retained = lookupRetainedName(perceived)
   const principal = principalGroupOf(perceived)

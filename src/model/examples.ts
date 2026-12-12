@@ -1,3 +1,4 @@
+import { PHANE_EXAMPLES } from './phaneExamples';
 /**
  * Example gallery data (§5.4): the 14 validation molecules plus one
  * representative molecule per tricky edge case (§6.3).
@@ -629,7 +630,7 @@ const EDGE: ExampleMolecule[] = [
   },
 ];
 
-export const EXAMPLES: ExampleMolecule[] = [...VALIDATION, ...EDGE];
+export const EXAMPLES: ExampleMolecule[] = [...VALIDATION, ...EDGE, ...PHANE_EXAMPLES];
 
 export const findExample = (id: string): ExampleMolecule | undefined =>
   EXAMPLES.find((e) => e.id === id);

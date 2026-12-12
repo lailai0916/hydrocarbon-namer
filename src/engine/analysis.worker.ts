@@ -1,4 +1,4 @@
-import { analyzeMolecule, type MoleculeAnalysis } from './analysisEngine';
+import { analyzeBasics, analyzeMolecule, namingUnavailable, type MoleculeAnalysis } from './analysisEngine';
 import type { Language } from '../i18n';
 import type { Molecule } from '../types/molecule';
 
@@ -7,16 +7,19 @@ export interface AnalysisRequest {
   language: Language;
 }
 
-export type AnalysisResponse = MoleculeAnalysis | null;
+export type AnalysisResponse = {
+  stage: 'basics' | 'complete';
+  analysis: MoleculeAnalysis;
+};
 
 self.onmessage = ({ data }: MessageEvent<AnalysisRequest>) => {
-  let result: AnalysisResponse = null;
-
+  const basics = analyzeBasics(data.molecule, data.language);
+  self.postMessage({ stage: 'basics', analysis: basics } satisfies AnalysisResponse);
+  let result: MoleculeAnalysis;
   try {
-    result = analyzeMolecule(data.molecule, data.language);
+    result = analyzeMolecule(data.molecule, data.language, basics);
   } catch {
-    // The editor must remain usable even if the analyzer throws.
+    result = namingUnavailable(basics, data.language);
   }
-
-  self.postMessage(result);
+  self.postMessage({ stage: 'complete', analysis: result } satisfies AnalysisResponse);
 };

@@ -2,7 +2,8 @@
  * Molecule templates (§5.1): functional-group and ring stamps.
  *
  * A template is a small fragment whose `anchor` atom is the attachment
- * point: stamping on empty canvas puts the anchor at the click point;
+ * point: stamping on empty canvas centres ring templates and puts the anchor
+ * of other templates at the click point;
  * stamping on an existing atom bonds the anchor to that atom (placed one
  * bond length away, in the direction of the click). All offsets are in
  * canvas units; BOND is the standard stamp bond length.
@@ -13,7 +14,7 @@ export const STAMP_BOND = 56;
 
 export interface TemplateAtom {
   element: Element;
-  /** Offset from the anchor atom (the anchor itself is at 0,0). */
+  /** Offset from the template origin (the centre for rings). */
   dx: number;
   dy: number;
 }
@@ -29,7 +30,7 @@ export interface MoleculeTemplate {
   id: string;
   /** i18n key for the label. */
   labelKey: string;
-  /** Index of the attachment atom (0,0 in template coordinates). */
+  /** Index of the attachment atom. */
   anchor: number;
   atoms: TemplateAtom[];
   bonds: TemplateBond[];
@@ -232,23 +233,14 @@ export const ALL_TEMPLATES: MoleculeTemplate[] = [
 export const findTemplate = (id: string): MoleculeTemplate | undefined =>
   ALL_TEMPLATES.find((t) => t.id === id);
 
-/** Absolute atom positions for a template stamped with its anchor at (x, y). */
+/** Translate template-relative offsets using the given template origin. */
 export const templateAtomPositions = (
   template: MoleculeTemplate,
   x: number,
   y: number
-): Array<{ element: Element; x: number; y: number }> => {
-  if (template.ring) {
-    // Ring templates are centred on the click point.
-    return template.atoms.map((a) => ({
-      element: a.element,
-      x: x + a.dx,
-      y: y + a.dy,
-    }));
-  }
-  return template.atoms.map((a) => ({
-    element: a.element,
-    x: x + a.dx,
-    y: y + a.dy,
+): Array<{ element: Element; x: number; y: number }> =>
+  template.atoms.map(({ element, dx, dy }) => ({
+    element,
+    x: x + dx,
+    y: y + dy,
   }));
-};

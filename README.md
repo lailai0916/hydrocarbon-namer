@@ -25,11 +25,17 @@ An interactive web app for drawing organic molecules and generating their system
 
 🧬 **Broad Coverage** — Alcohols, phenols, ethers, thiols, aldehydes, ketones, carboxylic acids, esters, acyl halides, amides, anhydrides, nitriles, amines, haloalkanes, nitro and sulfonic-acid compounds; cycloalkanes, arenes, fused/spiro/bridged systems and heterocycles; E/Z and R/S stereochemistry.
 
-📚 **Example Library** — 14 validation molecules and 13 tricky cases, one click to load onto the canvas.
+📚 **Example Library** — Load examples from the toolbar; edge-case fixtures are collapsed by default.
+
+📐 **Tidy Layout** — Redraw coordinates with an undoable, stereo-checked 2D layout. If no safe layout is found, the drawing remains unchanged.
+
+📊 **Basic Analysis** — Formula, atom and bond counts, and independent ring count are calculated separately. A naming timeout or unsupported name does not remove them.
 
 🌐 **Bilingual Interface** — Provide complete English and Simplified Chinese interface and naming output, with English as the default. The engine follows IUPAC 2013 (alphabetical substituent order); when the high-school rule gives a different name, the panel shows it.
 
 🎨 **Theme Support** — Follow the system theme by default, with a compact light/dark toggle.
+
+The phane namer currently covers directly single-bonded closed loops of separate benzene, pyridine, pyrrole, furan and thiophene rings. It reads the attachment positions from the drawn bonds; four- and five-node names returned by this path are descriptive, not preferred IUPAC names. See [IUPAC Blue Book P-26](https://iupac.qmul.ac.uk/BlueBook/P2.html#26) and [P-52.2.5](https://iupac.qmul.ac.uk/BlueBook/P5.html#52205).
 
 ## Getting Started
 

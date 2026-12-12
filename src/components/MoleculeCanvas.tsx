@@ -7,12 +7,12 @@ import type {
   Molecule,
   ToolMode,
 } from '../types/molecule';
-import { perceive } from '../engine/perception';
 import { stereoBondFrom } from '../model/moleculeModel';
+import type { MoleculeTemplate } from '../model/templates';
 import {
-  templateAtomPositions,
-  type MoleculeTemplate,
-} from '../model/templates';
+  templateAttachmentAim,
+  templatePlacement,
+} from '../model/templatePlacement';
 import { useI18n } from '../i18n';
 
 interface Point {
@@ -24,6 +24,7 @@ interface MoleculeCanvasProps {
   molecule: Molecule;
   activeTool: ToolMode;
   activeTemplate: MoleculeTemplate | null;
+  aromaticRings?: readonly (readonly AtomId[])[];
   selectedAtomId: AtomId | null;
   selectedBondId: string | null;
   pendingBondStartId: AtomId | null;
@@ -45,6 +46,7 @@ interface DragState {
 const VIEW_WIDTH = 1280;
 const VIEW_HEIGHT = 760;
 const ATOM_RADIUS = 16;
+const NO_AROMATIC_RINGS: readonly (readonly AtomId[])[] = [];
 
 /** CSS variable for an element's colour. */
 const elementColorVar = (element: Element): string => {
@@ -182,6 +184,7 @@ export function MoleculeCanvas({
   molecule,
   activeTool,
   activeTemplate,
+  aromaticRings = NO_AROMATIC_RINGS,
   selectedAtomId,
   selectedBondId,
   pendingBondStartId,
@@ -195,7 +198,10 @@ export function MoleculeCanvas({
   const { t } = useI18n();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
-  const [mousePoint, setMousePoint] = useState<Point | null>(null);
+  const [hover, setHover] = useState<{
+    point: Point;
+    targetId: AtomId | null;
+  } | null>(null);
 
   const canvasCursor =
     activeTemplate || activeTool.startsWith('add-')
@@ -206,39 +212,55 @@ export function MoleculeCanvas({
           ? 'cursor-not-allowed'
           : 'cursor-default';
 
-  const atomMap = new Map(molecule.atoms.map((atom) => [atom.id, atom]));
-
-  // Aromatic rings (for the inner circle) — computed from perception.
-  const aromaticRings = useMemo(() => {
-    if (molecule.atoms.length === 0) return [];
-    try {
-      const perceived = perceive(molecule);
-      return perceived.rings
-        .filter((r) => r.aromatic)
-        .map((r) => {
-          const pts = r.atoms
-            .map((id) => perceived.atomById.get(id))
-            .filter((a): a is NonNullable<typeof a> => !!a);
-          if (pts.length < 3) return null;
-          const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
-          const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-          const radius =
-            Math.min(...pts.map((p) => Math.hypot(p.x - cx, p.y - cy))) * 0.55;
-          return { cx, cy, radius };
-        })
-        .filter((c): c is NonNullable<typeof c> => !!c);
-    } catch {
-      return [];
+  const { atomMap, degrees } = useMemo(() => {
+    const atomMap = new Map(molecule.atoms.map((atom) => [atom.id, atom]));
+    const degrees = new Map<AtomId, number>();
+    for (const { a, b } of molecule.bonds) {
+      degrees.set(a, (degrees.get(a) ?? 0) + 1);
+      degrees.set(b, (degrees.get(b) ?? 0) + 1);
     }
+    return { atomMap, degrees };
   }, [molecule]);
 
-  // Template ghost preview at the mouse position.
-  const ghostPositions = useMemo(() => {
-    if (!activeTemplate || !mousePoint) return null;
-    return templateAtomPositions(activeTemplate, mousePoint.x, mousePoint.y);
-  }, [activeTemplate, mousePoint]);
+  // Draw optional aromatic decorations from the worker's ring perception.
+  // The actual recorded bonds remain drawable before naming completes.
+  const aromaticCircles = useMemo(
+    () =>
+      aromaticRings.flatMap((ids) => {
+        if (ids.length < 3) return [];
+        const points = ids.map((id) => atomMap.get(id));
+        const atoms = points.filter(
+          (atom): atom is NonNullable<typeof atom> => !!atom
+        );
+        if (atoms.length !== ids.length) return [];
 
-  const toSvgPoint = (clientX: number, clientY: number): Point | null => {
+        const cx = atoms.reduce((sum, atom) => sum + atom.x, 0) / atoms.length;
+        const cy = atoms.reduce((sum, atom) => sum + atom.y, 0) / atoms.length;
+        const radius =
+          atoms.reduce(
+            (min, atom) => Math.min(min, Math.hypot(atom.x - cx, atom.y - cy)),
+            Infinity
+          ) * 0.55;
+        return [{ cx, cy, radius }];
+      }),
+    [aromaticRings, atomMap]
+  );
+
+  const target = hover?.targetId ? atomMap.get(hover.targetId) : undefined;
+  const ghostPositions =
+    activeTemplate && hover
+      ? templatePlacement(
+          activeTemplate,
+          target ? templateAttachmentAim(target) : hover.point,
+          target
+        )
+      : null;
+
+  const toSvgPoint = (
+    clientX: number,
+    clientY: number,
+    allowOutside = false
+  ): Point | null => {
     const svg = svgRef.current;
     if (!svg) {
       return null;
@@ -254,6 +276,21 @@ export function MoleculeCanvas({
     }
 
     const transformed = point.matrixTransform(matrix.inverse());
+    if (!Number.isFinite(transformed.x) || !Number.isFinite(transformed.y)) {
+      return null;
+    }
+
+    // A responsive viewBox can leave letterboxing. Don't stamp at a nearby
+    // edge when someone taps outside the actual drawing area.
+    if (
+      !allowOutside &&
+      (transformed.x < 0 ||
+        transformed.x > VIEW_WIDTH ||
+        transformed.y < 0 ||
+        transformed.y > VIEW_HEIGHT)
+    ) {
+      return null;
+    }
     return {
       x: Math.min(Math.max(transformed.x, 24), VIEW_WIDTH - 24),
       y: Math.min(Math.max(transformed.y, 24), VIEW_HEIGHT - 24),
@@ -270,8 +307,10 @@ export function MoleculeCanvas({
   };
 
   const handleCanvasPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (!activeTemplate) return;
     const point = toSvgPoint(event.clientX, event.clientY);
-    setMousePoint(point);
+    const targetId = (event.target as SVGElement).getAttribute('data-atom-id');
+    setHover(point ? { point, targetId } : null);
   };
 
   const handleAtomPointerDown = (
@@ -280,7 +319,7 @@ export function MoleculeCanvas({
   ) => {
     event.stopPropagation();
 
-    if (activeTool !== 'select') {
+    if (activeTemplate || activeTool !== 'select') {
       return;
     }
 
@@ -311,7 +350,7 @@ export function MoleculeCanvas({
       return;
     }
 
-    const point = toSvgPoint(event.clientX, event.clientY);
+    const point = toSvgPoint(event.clientX, event.clientY, true);
     if (!point) {
       return;
     }
@@ -346,7 +385,7 @@ export function MoleculeCanvas({
       dragState.pointerId === event.pointerId &&
       dragState.atomId === atomId
     ) {
-      const point = toSvgPoint(event.clientX, event.clientY);
+      const point = toSvgPoint(event.clientX, event.clientY, true);
 
       if (dragState.moved) {
         if (point) {
@@ -384,18 +423,17 @@ export function MoleculeCanvas({
     onBondClick(bondId);
   };
 
-  const degreeOf = (atomId: AtomId): number =>
-    molecule.bonds.filter((b) => b.a === atomId || b.b === atomId).length;
+  const degreeOf = (atomId: AtomId): number => degrees.get(atomId) ?? 0;
 
   return (
-    <div className="relative h-full min-h-[520px] overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="relative h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
       <svg
         ref={svgRef}
         viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
-        className={`h-full w-full touch-none ${canvasCursor}`}
+        className={`block h-full w-full touch-none ${canvasCursor}`}
         onPointerUp={handleCanvasPointerUp}
         onPointerMove={handleCanvasPointerMove}
-        onPointerLeave={() => setMousePoint(null)}
+        onPointerLeave={() => setHover(null)}
         role="application"
         aria-label={t('canvas.label')}
       >
@@ -417,7 +455,7 @@ export function MoleculeCanvas({
         <rect width={VIEW_WIDTH} height={VIEW_HEIGHT} fill="url(#grid)" />
 
         {/* Aromatic circles. */}
-        {aromaticRings.map((c, i) => (
+        {aromaticCircles.map((c, i) => (
           <circle
             key={`ar-${i}`}
             cx={c.cx}
@@ -427,6 +465,7 @@ export function MoleculeCanvas({
             stroke="var(--canvas-ink)"
             strokeWidth={1.4}
             strokeDasharray="5 3"
+            pointerEvents="none"
             opacity={0.55}
           />
         ))}
@@ -475,6 +514,7 @@ export function MoleculeCanvas({
                   y2={atomB.y}
                   stroke="transparent"
                   strokeWidth={18}
+                  pointerEvents={activeTemplate ? 'none' : undefined}
                   onPointerUp={(event) => handleBondPointerUp(event, bond.id)}
                 />
               </g>
@@ -505,6 +545,7 @@ export function MoleculeCanvas({
                 y2={atomB.y}
                 stroke="transparent"
                 strokeWidth={18}
+                pointerEvents={activeTemplate ? 'none' : undefined}
                 onPointerUp={(event) => handleBondPointerUp(event, bond.id)}
               />
             </g>
@@ -512,9 +553,41 @@ export function MoleculeCanvas({
         })}
 
         {/* Template ghost preview. */}
-        {ghostPositions && activeTemplate
-          ? ghostPositions.map((p, i) => (
-              <g key={`ghost-${i}`} opacity={0.45}>
+        {ghostPositions && activeTemplate ? (
+          <g
+            pointerEvents="none"
+            opacity={0.45}
+            aria-hidden="true"
+            data-template-preview=""
+          >
+            {activeTemplate.bonds.flatMap((bond, i) =>
+              getBondLines(
+                ghostPositions[bond.a],
+                ghostPositions[bond.b],
+                bond.order
+              ).map((line, j) => (
+                <line
+                  key={`ghost-bond-${i}-${j}`}
+                  {...line}
+                  stroke="var(--canvas-ink)"
+                  strokeWidth={2.2}
+                  strokeDasharray="5 3"
+                />
+              ))
+            )}
+            {target ? (
+              <line
+                x1={target.x}
+                y1={target.y}
+                x2={ghostPositions[activeTemplate.anchor].x}
+                y2={ghostPositions[activeTemplate.anchor].y}
+                stroke="var(--canvas-ink)"
+                strokeWidth={2.2}
+                strokeDasharray="5 3"
+              />
+            ) : null}
+            {ghostPositions.map((p, i) => (
+              <g key={`ghost-${i}`}>
                 <circle
                   cx={p.x}
                   cy={p.y}
@@ -540,8 +613,9 @@ export function MoleculeCanvas({
                   {p.element}
                 </text>
               </g>
-            ))
-          : null}
+            ))}
+          </g>
+        ) : null}
 
         {molecule.atoms.map((atom) => {
           const selected = selectedAtomId === atom.id;
@@ -560,6 +634,7 @@ export function MoleculeCanvas({
                   cx={atom.x}
                   cy={atom.y}
                   r={ATOM_RADIUS + 8}
+                  pointerEvents="none"
                   fill="none"
                   stroke={ringStroke}
                   strokeDasharray="4 3"
@@ -574,6 +649,7 @@ export function MoleculeCanvas({
                 fill="var(--canvas-atom)"
                 stroke={isCarbon ? 'var(--canvas-atom-border)' : color}
                 strokeWidth={isCarbon ? 1.5 : 2}
+                data-atom-id={atom.id}
                 onPointerDown={(event) => handleAtomPointerDown(event, atom.id)}
                 onPointerMove={handleAtomPointerMove}
                 onPointerUp={(event) => handleAtomPointerUp(event, atom.id)}

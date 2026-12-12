@@ -54,6 +54,7 @@ const PARENT_KEY: Record<string, TranslationKey> = {
   bridged: 'panel.parent.bridged',
   heterocycle: 'panel.parent.heterocycle',
   retained: 'panel.parent.retained',
+  phane: 'panel.parent.phane',
 };
 
 export function InfoPanel({
@@ -63,7 +64,7 @@ export function InfoPanel({
   bondCount,
 }: InfoPanelProps) {
   const { t, language } = useI18n();
-  const isOk = analysis.status === 'ok';
+  const isOk = analysis.status === 'ok' && !pending;
   const group = analysis.principalGroup
     ? GROUP_DISPLAY[analysis.principalGroup]
     : undefined;
@@ -106,7 +107,7 @@ export function InfoPanel({
             {analysis.retainedName ? (
               <div>
                 <dt className="text-zinc-500 dark:text-zinc-400">
-                  {t('panel.retainedName')}
+                  {t(analysis.parentKind === 'phane' ? 'panel.commonName' : 'panel.retainedName')}
                 </dt>
                 <dd className="mt-1 text-zinc-900 dark:text-zinc-100">
                   {analysis.retainedName}
@@ -120,6 +121,17 @@ export function InfoPanel({
               </dt>
               <dd className="mt-1 font-mono text-base text-zinc-900 dark:text-zinc-100">
                 {analysis.formula}
+              </dd>
+            </div>
+
+            <div className="border-t border-zinc-200 pt-2 dark:border-zinc-800">
+              <dt className="sr-only">{t('panel.statistics')}</dt>
+              <dd>
+                <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-zinc-600 dark:text-zinc-400">
+                  <li>{t('panel.atoms', { count: atomCount })}</li>
+                  <li>{t('panel.bonds', { count: bondCount })}</li>
+                  <li>{t('panel.rings', { count: analysis.formula === '-' && pending ? '…' : analysis.ringCount })}</li>
+                </ul>
               </dd>
             </div>
 
@@ -196,16 +208,6 @@ export function InfoPanel({
             </p>
           </section>
         ) : null}
-
-        <section className={cardClass}>
-          <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-            {t('panel.statistics')}
-          </h3>
-          <ul className="mt-2 space-y-1 text-sm text-zinc-600 dark:text-zinc-400">
-            <li>{t('panel.atoms', { count: atomCount })}</li>
-            <li>{t('panel.bonds', { count: bondCount })}</li>
-          </ul>
-        </section>
 
         {analysis.namingAnalysis.length > 0 ? (
           <section className={cardClass}>

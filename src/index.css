@@ -63,7 +63,8 @@ body,
 }
 
 body {
-  font-family: 'Manrope', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', sans-serif;
+  font-family:
+    'Manrope', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', sans-serif;
   color: var(--text);
   background: var(--bg);
   text-rendering: geometricPrecision;
@@ -76,4 +77,44 @@ kbd,
 pre,
 .font-mono {
   font-family: 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace;
+}
+
+/* The workspace is viewport-bounded; long results and examples scroll locally. */
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
+.editor-screen {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.editor-workspace {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 7fr) minmax(0, 5fr);
+}
+
+.editor-workspace aside {
+  overscroll-behavior: contain;
+}
+
+@media (min-width: 760px), (min-width: 620px) and (max-height: 520px) {
+  .editor-workspace {
+    grid-template-columns: minmax(0, 1fr) clamp(15rem, 30vw, 22rem);
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 640px) and (max-width: 759px) and (max-height: 520px) {
+  /* Keep the short landscape toolbar at two deliberate rows. */
+  .editor-tool-choices {
+    display: grid;
+    order: 1;
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }

@@ -3,12 +3,18 @@ import type { Language } from '../i18n'
 import { computeFormula } from './formulaEngine'
 import { nameMolecule } from './namingEngine'
 import { validateMolecule } from './validationEngine'
+import { inspectGraph } from './basicGraph'
+import { perceive } from './perception'
 
 export type AnalysisStatus = 'empty' | 'illegal' | 'unsupported' | 'ok'
 
 export interface MoleculeAnalysis {
   status: AnalysisStatus
   statusText: string
+  atomCount: number
+  bondCount: number
+  ringCount: number
+  aromaticRings?: string[][]
   formula: string
   name: string
   type: string
@@ -60,6 +66,7 @@ const copy = {
       cycloalkene: 'Cycloalkene',
       arene: 'Arene',
       heterocycle: 'Heterocycle',
+      phane: 'Cyclophane',
       fused: 'Fused ring system',
       spiro: 'Spiro compound',
       bridged: 'Bridged compound',
@@ -94,6 +101,7 @@ const copy = {
       cycloalkene: '环烯烃',
       arene: '芳烃',
       heterocycle: '杂环',
+      phane: '环蕃',
       fused: '稠环',
       spiro: '螺环',
       bridged: '桥环',
@@ -102,84 +110,65 @@ const copy = {
   },
 } as const
 
-export const analyzeMolecule = (molecule: Molecule, language: Language = 'en'): MoleculeAnalysis => {
-  const validation = validateMolecule(molecule, language)
-  const text = copy[language]
-
-  if (validation.isEmpty) {
-    return {
-      status: 'empty',
-      statusText: validation.statusText,
-      formula: '-',
-      name: '-',
-      type: '-',
-      details: validation.details,
-      namingAnalysis: [],
-      ruleTrace: [],
-    }
-  }
-
-  if (!validation.isLegal) {
-    const formula = computeFormula(molecule)
-
-    return {
-      status: 'illegal',
-      statusText: validation.statusText,
-      formula: formula.formula,
-      name: '-',
-      type: '-',
-      details: validation.details,
-      namingAnalysis: [],
-      ruleTrace: [],
-    }
-  }
-
-  if (!validation.isSupported) {
-    const formula = computeFormula(molecule)
-
-    return {
-      status: 'unsupported',
-      statusText: validation.statusText,
-      formula: formula.formula,
-      name: '-',
-      type: '-',
-      details: validation.details,
-      namingAnalysis: [],
-      ruleTrace: [],
-    }
-  }
-
-  const formula = computeFormula(molecule)
-  const naming = nameMolecule(molecule, language)
-
-  if (!naming.supported) {
-    return {
-      status: 'unsupported',
-      statusText: text.unsupported,
-      formula: formula.formula,
-      name: '-',
-      type: '-',
-      details: naming.reason ? [naming.reason] : [text.engineFailure],
-      namingAnalysis: [],
-      ruleTrace: [],
-    }
-  }
-
+export const analyzeBasics = (molecule: Molecule, language: Language = 'en'): MoleculeAnalysis => {
+  const graph = inspectGraph(molecule)
+  const validation = validateMolecule(molecule, language, graph)
   return {
-    status: 'ok',
+    status: validation.isEmpty ? 'empty' : !validation.isLegal ? 'illegal' : !validation.isSupported ? 'unsupported' : 'ok',
     statusText: validation.statusText,
-    formula: formula.formula,
-    name: naming.name,
-    type: naming.type === '-' ? '-' : (text.types[naming.type] ?? naming.type),
-    details: [],
-    namingAnalysis: naming.analysis,
-    principalGroup: naming.principalGroup,
-    parentKind: naming.parentKind,
-    stereochemistry: naming.stereochemistry,
-    retainedName: naming.retainedName,
-    ruleTrace: naming.ruleTrace ?? [],
-    highSchoolVariant: naming.highSchoolVariant,
-    cisTransAlias: naming.cisTransAlias,
-    meso: naming.meso,
+    atomCount: molecule.atoms.length,
+    bondCount: molecule.bonds.length,
+    ringCount: graph.ringCount,
+    formula: computeFormula(molecule, graph).formula,
+    name: '-',
+    type: '-',
+    details: validation.details,
+    namingAnalysis: [],
+    ruleTrace: [],
+  }
+}
+
+export function namingUnavailable(basics: MoleculeAnalysis, language: Language, reason?: string): MoleculeAnalysis {
+  if (basics.status !== 'ok') return basics
+  return {
+    ...basics,
+    status: 'unsupported',
+    statusText: copy[language].unsupported,
+    details: [reason ?? copy[language].engineFailure],
+  }
+}
+
+/** Only the expensive naming stage has a work budget. The UI sends basics first. */
+export const analyzeMolecule = (molecule: Molecule, language: Language = 'en', basics = analyzeBasics(molecule, language)): MoleculeAnalysis => {
+  if (basics.status !== 'ok') return basics
+  if (basics.atomCount > 220 || basics.bondCount > 280) {
+    return namingUnavailable(basics, language, language === 'zh'
+      ? '结构超出当前命名计算范围；基础分析仍可用。'
+      : 'This structure exceeds the naming work budget. Basic analysis is still available.')
+  }
+
+  const text = copy[language]
+  try {
+    const perceived = perceive(molecule)
+    const decoration = { ...basics, aromaticRings: perceived.rings.filter((r) => r.aromatic).map((r) => r.atoms) }
+    const naming = nameMolecule(molecule, language, perceived)
+    if (!naming.supported) return namingUnavailable(decoration, language, naming.reason)
+    return {
+      ...decoration,
+      name: naming.name,
+      type: naming.type === '-' ? '-' : (text.types[naming.type] ?? naming.type),
+      details: [],
+      namingAnalysis: naming.analysis,
+      principalGroup: naming.principalGroup,
+      parentKind: naming.parentKind,
+      stereochemistry: naming.stereochemistry,
+      retainedName: naming.retainedName,
+      ruleTrace: naming.ruleTrace ?? [],
+      highSchoolVariant: naming.highSchoolVariant,
+      cisTransAlias: naming.cisTransAlias,
+      meso: naming.meso,
+    }
+  } catch {
+    return namingUnavailable(basics, language)
   }
 }
